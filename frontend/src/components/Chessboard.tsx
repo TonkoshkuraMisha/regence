@@ -33,6 +33,7 @@ import {useCorrespondenceGame} from './chessboard/hooks/useCorrespondenceGame';
 import {rulesOfCorrespondence} from './chessboard/correspondenceGame';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
+import {botGameControls} from './chessboard/botGameControls';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
@@ -120,6 +121,8 @@ import {useClickOutside} from '../hooks/useClickOutside';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
+import {gameKinds, gameProgress, type GameOnBoardState} from './chessboard/gameKinds';
+import {barSides, playerBarProps, type PlayerBarState} from './chessboard/playerBars';
 import {GameControlsPanel, type RematchStatus} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
@@ -141,6 +144,7 @@ import {fetchBotCatalog} from '../services/botCatalog';
 import {useMainBoardSide} from './chessboard/hooks/useMainBoardSide';
 import {BoardResizeCorner} from './chessboard/BoardResizeCorner';
 import {useBotGameStarts} from './chessboard/hooks/useBotGameStarts';
+import {useBotGameChoice} from './chessboard/hooks/useBotGameChoice';
 import {useBotDirectory} from './chessboard/hooks/useBotDirectory';
 import {getToken} from '../services/authToken';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
@@ -228,15 +232,15 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const [inviteColorPref, setInviteColorPref] = useState<ColorPref>('random');
     const [inviteOdds, setInviteOdds] = useState<OddsChoice>({kind: 'none', giver: 'me'});
     const [inviteVariant, setInviteVariant] = useState<GameVariant>('standard');
-    // The variant of a new game against a historical bot (task 48.35): Chess960 starts from a random setup of the server's.
-    const [botVariant, setBotVariant] = useState<GameVariant>('standard');
-    // The Fischer setup number the player typed for a bot game (empty - a random one, services/chess960.newSetupPath).
-    const [botSetupNumber, setBotSetupNumber] = useState('');
+    // The "New game" window's choices for a bot game - variant, Fischer setup number, from the free board's position,
+    // handicap (hooks/useBotGameChoice.ts).
+    const {
+        botVariant, setBotVariant, botSetupNumber, setBotSetupNumber, startFromPosition, setStartFromPosition, oddsChoice,
+        setOddsChoice,
+    } = useBotGameChoice();
     // Type of new games (a lobby challenge and an invitation by link) and the type of the game on the board.
     const [ratedChoice, setRatedChoice] = useState<boolean>(true);
     const [isRatedGame, setIsRatedGame] = useState<boolean>(true);
-    // A bot game can be started from the position standing on the free board.
-    const [startFromPosition, setStartFromPosition] = useState<boolean>(false);
 
     // Live position of the game (chessboard/rules.ts: chess.js, or the Fischer rules of a 960 game) and its moves in
     // detailed form (history({verbose: true})) change together.
@@ -290,14 +294,13 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const inCorrespondence = correspondenceId !== null;
     const correspondenceView = correspondence.view;
     const correspondenceMove = correspondence.move;
-    const correspondencePlayer = inCorrespondence && correspondenceView?.my_color !== null;
-    const correspondenceOver = correspondenceView?.status === 'finished';
-    const correspondenceMayMove = Boolean(correspondenceView && correspondenceView.status === 'active'
-        && correspondenceView.my_turn && !correspondence.busy);
-    // A live game with an opponent who moves - the clock and premoves are theirs alone.
-    const liveOpponentGame = Boolean(gameId || activeBot);
-    const opponentGame = liveOpponentGame || correspondencePlayer;
-    const gameOnBoard = opponentGame || Boolean(spectatingGameId) || inCorrespondence;
+    // Which game is on the board (chessboard/gameKinds.ts): a live game with an opponent who moves (the clock and
+    // premoves are theirs alone), any own game against an opponent, any game at all, a game between humans.
+    const gameOnBoardState: GameOnBoardState = {
+        gameId, activeBot, spectatingGameId, inCorrespondence, correspondenceView, correspondenceBusy: correspondence.busy,
+    };
+    const kinds = gameKinds(gameOnBoardState);
+    const {correspondencePlayer, correspondenceMayMove, liveOpponentGame, opponentGame, gameOnBoard, isLivePvp} = kinds;
     // Bot game pause (friendly only, no ladder or tournament): the clocks stop, the bot does not move, the position is hidden.
     const [botPaused, setBotPaused] = useState(false);
     // A bot game abort on its way to the server (task 39.59): the button does not send it twice (a double click used to
@@ -388,8 +391,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     coachAssistedRef.current = coach.assisted;
     const isCoachAssisted = useCallback(() => coachAssistedRef.current, []);
 
-    // Handicap (task 21.1): the choice before a bot game and the handicap of the game in progress (for a rematch and the "hourglass clock").
-    const [oddsChoice, setOddsChoice] = useState<OddsChoice>({kind: 'none', giver: 'opponent'});
+    // The handicap of the game in progress (task 21.1: for a rematch and the "hourglass clock").
     const [activeOdds, setActiveOdds] = useState<OddsChoice | null>(null);
     const [hourglass, setHourglass] = useState(false);
 
@@ -448,17 +450,11 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const guest = !getToken();
     // The bot catalog, measured strengths and the bots' memory of the player (re-read after every saved bot game).
     const {botCatalog, measuredBotRatings, liveBotStrength, botRivals} = useBotDirectory(savedBotGameId);
-    // A counted game, ladder or tournament (task A.2): no coach, x-ray or take-back: the server would count such
-    // help as a loss anyway or would not count the game.
-    const isRatedBotGame = isLadderGame || isTournamentGame;
-    // ...so while such a game runs, the coach and the take-back are locked (they open again once it ends).
-    const helpLocked = isRatedBotGame && !gameOverResult;
-    // A pause is given only by a friendly bot game: in a ladder or tournament game it would let one think without a clock.
-    const canPauseBot = Boolean(activeBot) && !gameId && !isRatedBotGame && !gameOverResult;
-    // Every bot game may be cancelled until the player's own first move (owner decision of 08.12.2026, task 44.7: if no
-    // move has been made, a game can always be cancelled) - casual, ladder and tournament alike; the server ends a ladder
-    // or tournament game's session and refuses once the player has moved.
-    const canAbortBotGame = botAwaitsFirstMove && !gameOverResult;
+    // What the player may do in a bot game - counted or not, help locked, pause, cancel (chessboard/botGameControls.ts).
+    const {counted: isRatedBotGame, helpLocked, canPause: canPauseBot, canAbort: canAbortBotGame} = botGameControls({
+        botGame: Boolean(activeBot), serverGame: Boolean(gameId), ladder: isLadderGame, tournament: isTournamentGame,
+        over: Boolean(gameOverResult), awaitsFirstMove: botAwaitsFirstMove,
+    });
     useEffect(() => {
         if (botPaused && !canPauseBot) setBotPaused(false);
     }, [botPaused, canPauseBot]);
@@ -931,7 +927,10 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // Right column tabs (hooks/useSideTabs.ts, availableSideTabs). A hidden tab stays in the markup and is just not shown:
     // a message draft, the auxiliary board and settings are not reset when switching.
     const sideTabs = availableSideTabs(boardSituation);
-    const gameRunning = Boolean(spectatingGameId) || (liveOpponentGame && !gameOverResult) || (correspondencePlayer && !correspondenceOver);
+    // With the result known (chessboard/gameKinds.ts): one's own live game still going, any game running, the board taken
+    // (one's own game against a human until "To the lobby", or a bot game in progress; a sent game - a tournament, a
+    // guest's or the first one - waits until it is free) and a bot game in progress.
+    const {liveGame, gameRunning, boardBusy, botGameLive} = gameProgress(gameOnBoardState, kinds, Boolean(gameOverResult));
     // How a bot game starts: the "New game" window, the free board's position, a ladder pairing, the recommended next
     // opponent (hooks/useBotGameStarts.ts).
     const {
@@ -969,8 +968,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const material = calculateMaterialBalance(boardState);
 
     const activeMoveIndex = viewIndex === -1 ? history.length - 1 : viewIndex;
-    // One's own game is in progress (against a human or a bot): not finished and the player is a participant, not a spectator.
-    const liveGame = liveOpponentGame && !gameOverResult && !spectatingGameId;
     // Blindfold play (task 19.5, hooks/useBlindfoldGame.ts): turned on at an unrated game's start, marked in the archive at
     // the end of a friendly game against a human.
     const blind = useBlindfoldGame({
@@ -1005,8 +1002,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const boardKeys = useBoardKeyboard(`${displayedFiles[0]}${displayedRanks[0]}`, isBoardFlipped, handleSquareClick);
 
     const topIsWhite = isBoardFlipped;
-    // Berserk marks belong to a game between humans (one's own or watched), not to a bot or the free board.
-    const isLivePvp = Boolean(gameId || spectatingGameId);
     // Berserk is offered before one's own first move (chessboard/berserk.ts, the server's moves_made_by rule).
     const canBerserk = canBerserkNow({
         ownPvpGame: Boolean(gameId), allowed: berserk.allowed, finished: Boolean(gameOverResult), taken: berserk[myColor],
@@ -1029,9 +1024,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // A taken intent leaves the router's state, so a reload does not repeat it (useRouteIntent).
     const clearRouteIntent = () => navigate('.', {replace: true, state: null});
     const tournamentStart = routeIntent.tournamentGame;
-    // The board is taken: one's own game against a human (finished or not, until "To the lobby") or a bot game still in
-    // progress. A sent game (a tournament, a guest's or the first one) waits until it is free.
-    const boardBusy = Boolean(gameId) || (Boolean(activeBot) && !gameOverResult);
     // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner and the
     // abort; a tournament game sent by the previous page starts once its time control is applied (useTournamentGameStart).
     const tournamentLink = useTournamentGameStart({
@@ -1057,7 +1049,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // A bot game survives a page reload and leaving the board; one tab of the browser owns its snapshot, resumes, writes
     // and clears it (useBotGameSnapshot, task 41.8). The board resumes only when it opens free: no PvP, bot, spectated
     // game or start of another game sent by the previous page.
-    const botGameLive = Boolean(activeBot) && !gameId && !gameOverResult;
     useBotGameSnapshot({
         live: botGameLive, bot: activeBot, position: game, paused: botPaused,
         record: () => {
@@ -1241,38 +1232,19 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const showGameInfo = gameOnBoard;
     const clockRunning = showGameInfo && !gameOverResult && !botPaused;
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
-    // One bar per colour; the top one names an idle side by its colour, the bottom one as the player's own ("You play White").
-    // The bot's profile goes on the opponent's side; the clock runs on the side to move.
-    const barPlayers = {white: shownWhitePlayer, black: shownBlackPlayer};
-    const barAdvantage = {white: material.whiteAdvantage, black: material.blackAdvantage};
-    const barClocks = {white: whiteTimeMs, black: blackTimeMs};
-    const playerBar = (side: 'white' | 'black', idleLabel: string) => {
-        const player = barPlayers[side];
-        return (
-            <PlayerInfoBar
-                boardWidthPx={barWidthPx}
-                isResizing={isResizing}
-                botProfile={side !== myColor ? activeBotProfile : null}
-                isWhiteSide={side === 'white'}
-                idleLabel={idleLabel}
-                showGameInfo={showGameInfo}
-                playerInfo={player}
-                arenaPlace={placeOf(player.username)}
-                berserk={isLivePvp && berserk[side]}
-                hasRatingInfo={!!ratingInfo && isRatedGame}
-                ratingDelta={sideRatingChange(ratingInfo, side).delta}
-                capturedSymbols={showCaptured ? captured[side] : []}
-                advantage={barAdvantage[side]}
-                timeMs={barClocks[side]}
-                clock={!inCorrespondence}
-                running={clockRunning && turnColor(game) === side}
-            />
-        );
+    // One bar per colour (chessboard/playerBars.ts): the top one names an idle side by its colour, the bottom one as the
+    // player's own ("You play White"); the bot's profile goes on the opponent's side; the clock runs on the side to move.
+    const barState: PlayerBarState = {
+        boardWidthPx: barWidthPx, isResizing, myColor, botProfile: activeBotProfile, showGameInfo,
+        players: {white: shownWhitePlayer, black: shownBlackPlayer}, placeOf, isLivePvp, berserk,
+        ratingReported: !!ratingInfo && isRatedGame,
+        ratingDelta: {white: sideRatingChange(ratingInfo, 'white').delta, black: sideRatingChange(ratingInfo, 'black').delta},
+        showCaptured, captured, advantage: {white: material.whiteAdvantage, black: material.blackAdvantage},
+        clocks: {white: whiteTimeMs, black: blackTimeMs}, inCorrespondence, clockRunning, turn: turnColor(game),
     };
-    const topSide = topIsWhite ? 'white' : 'black';
-    const bottomSide = topIsWhite ? 'black' : 'white';
-    const topBar = playerBar(topSide, t(topIsWhite ? 'board.idleWhite' : 'board.idleBlack'));
-    const bottomBar = playerBar(bottomSide, t(topIsWhite ? 'board.youBlack' : 'board.youWhite'));
+    const sides = barSides(topIsWhite);
+    const topBar = <PlayerInfoBar {...playerBarProps(sides.top, barState)} idleLabel={t(sides.topIdleKey)}/>;
+    const bottomBar = <PlayerInfoBar {...playerBarProps(sides.bottom, barState)} idleLabel={t(sides.bottomIdleKey)}/>;
 
     return (
         <div

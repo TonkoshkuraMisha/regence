@@ -30,6 +30,7 @@ FLOORS: dict[str, float] = {
     "src/services/rating.py": 97.1,
     "src/services/rating_ledger.py": 96.3,
     "src/services/anticheat.py": 97.6,
+    "src/services/engine_match.py": 96.0,   # task 58.1: 97.0 measured 30.12.2026 with the sweep and its PostgreSQL tests
     "src/api/fair_play.py": 89.9,
     # Auth and sessions
     "src/api/auth.py": 99.0,

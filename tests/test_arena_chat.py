@@ -302,3 +302,35 @@ async def test_a_club_tournament_chat_is_read_by_the_club_and_its_former_partici
     await db_session.delete(member)
     await db_session.commit()
     assert status_of(token_user_2) == 200
+
+
+async def test_the_chat_holds_no_database_transaction_across_redis(client, db_session, token_user_1, monkeypatch):
+    """Task 39.236: reading and writing the chat went to Redis inside the open read transaction of the request."""
+    from src.db.session import get_db
+    from src.main import app
+    item = await running(db_session)
+    assert client.post(f"{API}/{item.id}/join", headers=auth(token_user_1)).status_code == 200
+    original = app.dependency_overrides[get_db]
+    opened, seen = [], []
+
+    async def tracked():
+        async for session in original():
+            opened.append(session)
+            yield session
+
+    real_lines, real_post = arena_chat.lines, arena_chat.post
+
+    async def lines(*args, **kwargs):
+        seen.append(("lines", opened[-1].in_transaction()))
+        return await real_lines(*args, **kwargs)
+
+    async def post(*args, **kwargs):
+        seen.append(("post", opened[-1].in_transaction()))
+        return await real_post(*args, **kwargs)
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, tracked)
+    monkeypatch.setattr(arena_chat, "lines", lines)
+    monkeypatch.setattr(arena_chat, "post", post)
+    assert client.post(f"{API}/{item.id}/chat", json={"text": "hello"}, headers=auth(token_user_1)).status_code == 200
+    assert client.get(f"{API}/{item.id}/chat", headers=auth(token_user_1)).status_code == 200
+    assert seen == [("post", False), ("lines", False)]

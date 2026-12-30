@@ -171,6 +171,7 @@ POSITIONS_OF_ROUTE: dict[str, Callable[[JsonObject], list[chess.Board]]] = {
     f"{API}/analysis/tablebase": _fen,
     f"{API}/analysis/find-mate": _fen,
     f"{API}/analysis/opening-explorer": _moves_from_start,
+    f"{API}/analysis/chess960-explorer": _fischer,
     f"{API}/analysis/advice": _fen,
     f"{API}/analysis/hint": _fen,
     f"{API}/analysis/check-move": _fen,

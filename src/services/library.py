@@ -113,7 +113,7 @@ def _header(game: chess.pgn.Game, name: str, limit: int) -> str:
 def _int(value: str) -> int | None:
     """A rating from a header: an integer from 1 to 3999, otherwise None."""
     value = value.strip()
-    return int(value) if value.isdigit() and 0 < int(value) < 4000 else None
+    return int(value) if value.isascii() and value.isdigit() and 0 < int(value) < 4000 else None
 
 
 def parse_game(game: chess.pgn.Game) -> ParsedGame | None:

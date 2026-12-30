@@ -410,10 +410,21 @@ For each section: what it does → files → where the data comes from → how i
   39.212 d). An evaluation that failed after the game (a deadlock, a lost connection) leaves the game unmarked; the hourly
   task `evaluate_missed_telemetry` (`anticheat.evaluate_missed`, task 39.230) evaluates such rated games finished 10
   minutes to 7 days ago, skipping any with a telemetry summary (evaluated before the mark existed).
+- **Engine match** (`src/services/engine_match.py`, task 58.1). After the background engine review of a rated game
+  between two people (`worker/tasks._prewarm_game_analysis_async`, no second engine pass; a game with a bot is left
+  out - hints are allowed there), each side's share of the review's first-line moves in positions with a real choice
+  (past the opening, two or more legal moves, near equality, no mate announced, not an obvious recapture, not a
+  premove), with counts by phase and by time band from the move telemetry, is stored once in `games.engine_match` (a
+  conditional update that is also the "evaluated" mark) with the review's depth. Only a full-depth review signals:
+  enough positions at a high share (`AC_THRESHOLDS.engine_match_*`, drawn on the server only towards stricter) asks a
+  moderator for a review (context `engine_match:<share %>:<positions>`); a marked player is not asked about again. A
+  game whose step failed after the review is evaluated from its stored review by the hourly task
+  `evaluate_missed_engine_match` (`engine_match.evaluate_missed`: finished 30 minutes to 7 days ago, no engine pass). The race of two runs is proved on PostgreSQL (`tests/integration/test_engine_match_races.py`). A game of that window the background review never reached cannot be evaluated; such games are counted in the gauge `regence_engine_match_unreviewed_games` (`engine_match.count_unreviewed`, read on every `/metrics` request; step 3).
+  Win trading (task 41.6, `src/services/rating_abuse.py` + pure `rating_abuse_rules.py`): the daily task `review_win_trading` reads the last week's rated games between people, and a pair that met often, with one side winning nearly all of mostly short games and taking enough rating points, opens a review request on the gainer (context `win_trading:<games>:<points>:<other id>`; thresholds `win_trading_*` in `AC_THRESHOLDS`). Only a moderator marks; a player asked within the week is not asked again. Two sweeps at once open one request (`tests/integration/test_win_trading_races.py`).
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
-- **Tests.** `fair_play`, `engine_marks`, `anticheat`, `engine_endpoints`, `moderation`, `telemetry_retention`.
+- **Tests.** `fair_play`, `engine_marks`, `anticheat`, `engine_match`, `engine_endpoints`, `moderation`, `telemetry_retention`.
 
 ### 4.4. The Stockfish engine
 
@@ -489,7 +500,13 @@ For each section: what it does → files → where the data comes from → how i
   in ascending order of measured strength, and a separate rating. Progress is the steps passed, keyed by opponent key
   (the `ladder_beaten` table); the current step is the first unpassed one above the strongest passed one; a new
   opponent shifts nobody's progress (below a passed one it is "skipped"). The fairness of a game is checked by the
-  server: a hint request, a takeback or a substituted opponent — and the game does not count.
+  server: a hint request, a takeback or a substituted opponent — and the game does not count. A game counts once: the
+  save claims its session (`ladder.claim_session`, a compare-and-delete of the same game) after the game's row is
+  inserted and changes the rating under the player's row lock; a second save of the game, or one a new start's forfeit
+  overtook, is refused (409 `ladder_game_missing`); a failure before the commit puts the session back (task 39.232).
+  The save names its game by the `session_id` its start returned (`ladder_session_id`): a stale tab's save of a game a
+  newer start already forfeited is refused (409 `ladder_game_missing`) instead of being counted in the newer game's
+  place (task 39.237); a client that sends no id is matched by opponent, colour and control as before.
 - **Tournaments** (`tournaments.py`, rules — `tournament_rules.py`): round-robin (Berger tables) and knockout. Games of
   bots among themselves are played by a separate worker (`tournament_simulation.py`, the `simulation` queue). A player
   may run any number of tournaments, but the queue holds at most `SIM_IN_FLIGHT_PER_OWNER` (2) bot games of one owner at
@@ -526,7 +543,10 @@ For each section: what it does → files → where the data comes from → how i
   another game, reserved by a parallel start), the next nearest is tried, up to `MAX_PAIRING_ATTEMPTS`. A player in a
   live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6). An opponent whose
   start failed goes back with their own time unless they pressed "stop waiting" meanwhile (`arena.cancel_waiting`
-  leaves a short mark `arena:{id}:cancelled:{uid}`; the put-back is an HSETNX, task 39.207).
+  leaves a short mark `arena:{id}:cancelled:{uid}`; the put-back is an HSETNX, task 39.207). A player who left the
+  arena (`arena.withdraw`) after the press read them is not paired: the game's transaction locks both entries in user
+  id order and refuses the pair if either has left; the game is rolled back and the next nearest is tried, or the
+  presser who left gets `event_withdrawn` (task 39.234).
 - **Berserk** (`arena.berserk`): the game state in Redis is the source of truth. A repeat after a failed commit writes
   the row's mark, and the finish copies the state's marks onto the row, so the +1 for a win is never lost (task 39.207).
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
@@ -800,7 +820,10 @@ For each section: what it does → files → where the data comes from → how i
   carries `people` - the moves people played with counts and results, filtered by `people_bands` / `people_speeds`
   (off - `null`; the client does not show it yet). The file is opened once per process and reopened within a minute
   when a rebuild replaces it (`mapped_file.py`, shared with `eval_store.py`). Building it for all games waits for the
-  owner (decisions, section 27).
+  owner (decisions, section 27). The Chess960 aggregate (`--variant chess960`, all months in one file) is named by
+  `PEOPLE960_STATS_PATH` and answered by `POST /analysis/chess960-explorer` (a setup 0-959 and Chess960 UCI moves;
+  `opening_explorer.explore_chess960`, under the fair-play rule and the engine position guard like the opening
+  explorer; the client does not show it yet).
 - **The repertoire** (`repertoire.py`, `repertoire_drill.py`, `repertoire_deviations.py`, `repertoire_starters.py`):
   one's own lines as a graph of positions, scheduled repetition by SM-2, playing against the repertoire, review of
   deviations in a played game.
@@ -1104,7 +1127,8 @@ For each section: what it does → files → where the data comes from → how i
   (push too) carry the title only. The organiser's name is masked like any hidden child's; a child organises without
   free text - no description, the name is the server's ("♞ 3+2", never the nickname); a masked organiser's id is
   hidden too. A cancel re-reads the tournament under the arena lock, and arena.join refuses a finished (cancelled) one
-  under its root lock.
+  under its root lock. A cancel also deletes the start reminders; "remind me" on a cancelled one is refused
+  (`arena_finished`) and the reminder pass skips a finished arena (task 39.233).
 - **The organiser's log and removing a player** (task 47.5c; section 15.7): `event_actions` records announced,
   cancelled and removed (with a reason code from `REMOVE_REASONS`, never free text) in the transaction of the action.
   `POST /events/{id}/remove` takes the entry id from `GET /events/{id}/players` (the organiser's list; an entry id,

@@ -95,6 +95,7 @@ NAME_COPIES: dict[str, tuple[Handling, str]] = {
     "games.personality_name": (Handling.NO_ACCOUNT_NAME, "the name of a bot persona"),
     "tournament_players.personality_name": (Handling.NO_ACCOUNT_NAME, "the name of a bot persona"),
     "games.telemetry_summary": (Handling.NO_ACCOUNT_NAME, "move-time statistics by colour (anticheat)"),
+    "games.engine_match": (Handling.NO_ACCOUNT_NAME, "first-line match counts by colour (engine match, task 58.1)"),
     "library_games.white": (Handling.NO_ACCOUNT_NAME, "site content from PGN files: archive players"),
     "library_games.black": (Handling.NO_ACCOUNT_NAME, "site content from PGN files: archive players"),
     "library_annotations.body": (Handling.NO_ACCOUNT_NAME, "evaluations and coach.* comment codes"),

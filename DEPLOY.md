@@ -110,6 +110,10 @@ You must change in `.env`:
 
       docker compose run --rm -T api python scripts/make_anticheat_thresholds.py >> .env
 
+  A block drawn before a release that adds fields (the engine match of task 58.1 added `engine_match_decided_cp`,
+  `engine_match_min_positions` and `engine_match_share`; win trading of task 41.6 added the five `win_trading_*`) leaves those fields at their public defaults: draw a new block
+  and replace the old `AC_THRESHOLDS` line in `.env` (one line - the later one wins, but two lines confuse the next reader).
+
   A broken value (tiers out of order, a misspelt field) stops the API at start instead of silently weakening the
   detector.
 
@@ -343,6 +347,11 @@ filtered by rating band and speed. Off until a file is built and named. One mont
 read-only into `api` at `/srv/evals`) and set `PEOPLE_STATS_PATH=/srv/evals/people.bin` in `.env`; `api` reads it after
 the next recreate, and a rebuilt file renamed over it within a minute. A missing or broken file is logged once and the
 explorer shows only the site's own games.
+
+The Chess960 explorer (task 54.7) reads its own file the same way: all Chess960 months counted into one file
+(`scripts/measure_people_stats.py --build --variant chess960 --month 2013-08..2026-11`, ≈600 MB with the "≥ 5" cut,
+figures: `docs/RESEARCH.md`), put in `data/evals` and named by `PEOPLE960_STATS_PATH=/srv/evals/people960.bin`. Empty -
+the Chess960 explorer answers the position without people's moves.
 
 ### The monthly refresh of the Lichess dumps (task 54.8)
 
@@ -694,6 +703,7 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_lag_refund_ms`                    | lag refunded per accepted move, ms (quota 300 per move, capped by the measured round trip) |
 | `regence_game_record_failures_total{kind}` | failed records of a game result with its rating: `constraint` (a database constraint refused it) or `error`; should be zero |
 | `regence_active_games`                     | games between people in progress (the Redis set `active_games`) |
+| `regence_engine_match_unreviewed_games`    | rated games between people finished 30 min - 7 days ago that the background review never reached: the anti-cheat engine-match check cannot evaluate them (task 58.1). A steady rise means the analysis queue drops reviews |
 | `regence_event_loop_lag_seconds`           | how late the event loop of an API process wakes up; a steady p99 above 20 ms is a scaling trigger |
 
 It is worth configuring alerts: p95 of `regence_ws_action_seconds{action="make_move"}` above 0.5 s,
@@ -1110,8 +1120,10 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | `purge_old_records` | once a day, 04:13 UTC | `analysis` | read notifications 90 days after reading and e-mail links one to two days after expiry (a day's grace, then the next daily run) are deleted (`src/services/data_retention.py`, owner decision 15.12) |
 | `index_missed_positions` | every hour, minute 47 | `analysis` | finished games the analysis task did not lay out into the position index (it failed or was lost), at most 500 a run |
 | `evaluate_missed_telemetry` | every hour, minute 29 | `analysis` | rated games whose anti-cheat telemetry evaluation failed after the game (no mark, no summary), finished 10 minutes to 7 days ago, at most 200 a run (task 39.230) |
+| `evaluate_missed_engine_match` | every hour, minute 37 | `analysis` | rated games between two people whose review is stored but whose engine match (task 58.1) was never written, finished 30 minutes to 7 days ago, at most 200 a run; evaluated from the stored review, no engine pass |
 | `arena_awards` | every 5 minutes | `analysis` | prize places of finished arenas: record, notification, trophies and achievements |
 | `legends_week_start` | Monday 08:11 UTC | `notify` | "the legends week is open" notification to players who finished a legends run in the last 4 weeks |
+| `review_win_trading` | once a day, 05:19 UTC | `analysis` | rated games between people of the last 7 days: a pair with one side winning nearly all of mostly short games and taking enough rating points opens a moderator review request on the gainer (task 41.6; thresholds `win_trading_*` in `AC_THRESHOLDS`; one log line per run) |
 | `review_cheater_flags` | Monday 06:07 UTC | `analysis` | old unfair-play flags (without a decision for over 60 days) go back into the moderator queue |
 | `import_subscriptions` | every hour, at minute 29 | `analysis` | the opt-in daily import from lichess and chess.com: each subscription once a day, at most 50 per run, a busy or unavailable site is left for the next hour; new games go to the background review |
 | `purge_deleted_accounts` | once a day, 04:23 UTC | `analysis` | accounts whose deletion was requested more than `ACCOUNT_DELETION_GRACE_DAYS` (10) days ago are anonymised: personal and social data erased, games kept without the name. The setting may not be below 3 (`ACCOUNT_DELETION_MIN_GRACE_DAYS`): a smaller value stops the start, since the 2-day game chat copy in Redis must expire first |

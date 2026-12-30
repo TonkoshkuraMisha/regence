@@ -290,7 +290,7 @@ def _coerce_state(raw: GameState) -> GameState:
     state = dict(raw)
     for key in _INT_STATE_KEYS:
         value = state.get(key)
-        if value is not None and str(value).lstrip("-").isdigit():
+        if value is not None and (number := str(value).lstrip("-")).isascii() and number.isdigit():
             state[key] = int(value)
     if not state.get("board_fen"):
         state["board_fen"] = STARTING_FEN
@@ -305,7 +305,7 @@ def is_rated_state(state: GameState) -> bool:
 def pending_draw_offer(state: GameState) -> int | None:
     """The id of the player whose draw offer is currently in force, or None."""
     offer = str(state.get("draw_offer") or "")
-    return int(offer) if offer.isdigit() else None
+    return int(offer) if offer.isascii() and offer.isdigit() else None
 
 
 def _move_rejection(reason: str, raw_state: GameState) -> JsonObject:
@@ -317,7 +317,7 @@ def _move_rejection(reason: str, raw_state: GameState) -> JsonObject:
     return {
         "status": "error",
         "reason": reason,
-        "state_version": int(version) if version.isdigit() else 0,
+        "state_version": int(version) if version.isascii() and version.isdigit() else 0,
         "fen": raw_state.get("board_fen") or STARTING_FEN,
         "pgn": raw_state.get("pgn", ""),
     }
@@ -1108,7 +1108,7 @@ class GameStateManager:
                 try:
                     await pipe.watch(key)
                     offer = str((await pipe.hgetall(key)).get("rematch_offer") or "")
-                    if not offer.isdigit() or int(offer) == accepter_id:
+                    if not (offer.isascii() and offer.isdigit()) or int(offer) == accepter_id:
                         await pipe.unwatch()
                         return None
                     pipe.multi()

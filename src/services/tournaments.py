@@ -32,6 +32,7 @@ from sqlalchemy import exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.public_ids import numeric_id
 from src.db.session import end_reads
 from src.models.game_outcome import GameResult
 from src.models.personality import BotPersonality
@@ -130,7 +131,8 @@ async def _entrant(db: AsyncSession, owner: User, spec: ParticipantSpec, order: 
         # lets the client show the name in the player's language.
         return _Entrant("personality", guest.rating, bot_key=guest.key, personality_name=guest.pgn_name,
                         config_json=guest.config.model_dump_json(), order=order)
-    personality = await db.get(BotPersonality, int(spec.id)) if str(spec.id).isdigit() else None
+    key = numeric_id(spec.id)  # not "²": int() of a Unicode digit raised (task 39.235)
+    personality = await db.get(BotPersonality, key) if key is not None else None
     if personality is None or personality.owner_id != owner.id:
         raise DomainError("tournament_participant_unknown", participant=label)
     config = json.loads(personality.config_json)

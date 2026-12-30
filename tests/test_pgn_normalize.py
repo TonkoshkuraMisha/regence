@@ -228,3 +228,10 @@ def test_the_script_writes_one_file_per_collection(tmp_path: Path) -> None:
     assert '[White "Tal, Mikhail"]' in text and '[Black "Ivkov, Borislav"]' in text
     assert '[White "Byrne, Donald"]' in text and '[Date "1956.??.??"]' in text
     assert "duplicates dropped 1" in (out / "report.txt").read_text(encoding="utf-8")
+
+
+def test_an_elo_that_is_a_unicode_digit_is_left_out():
+    """Task 39.235: "\u00b2" passed str.isdigit(), and int() of it raised - normalising the collection stopped."""
+    parsed = pn.normalize(game(SCHOLAR, WhiteElo="\u00b2", BlackElo="2600"), pn.Registry())
+    assert parsed is not None
+    assert "WhiteElo" not in parsed.headers and parsed.headers["BlackElo"] == "2600"

@@ -237,3 +237,9 @@ async def test_game_quiz_endpoints(client, seeded):
                       json={"answers": {"winner": "white", "key_moment": "6w", "mate": "yes"}}).json()
     assert res["score"] == 3 and res["correct"]["winner"] == "white"
     assert client.get("/api/v1/guess/game/99999/quiz").status_code == 404
+
+
+async def test_an_id_that_is_a_unicode_digit_is_skipped(client):
+    """Task 39.235: "\u00b2" passes str.isdigit() and int() of it raised - a 500 for a query anyone can send."""
+    response = client.get("/api/v1/guess/games", params={"ids": "\u00b2,\u0663,99999999999,1"})
+    assert response.status_code == 200, response.text

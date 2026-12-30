@@ -48,8 +48,8 @@ def _archive_query() -> tuple[Select[tuple[int, str, str, str | None, str | None
 def _item(row: Sequence[Any]) -> JsonObject:
     gid, white, black, date, site, result, eco = row
     year = (date or "")[:4]
-    return {"id": gid, "white": white, "black": black, "year": year if year.isdigit() else None, "site": site,
-            "result": result, "eco": eco}
+    return {"id": gid, "white": white, "black": black, "year": year if year.isascii() and year.isdigit() else None,
+            "site": site, "result": result, "eco": eco}
 
 
 @router.get("/archive", response_model=None)

@@ -184,8 +184,9 @@ async def _notify(db: AsyncSession, user_ids: list[int], kind: str, payload: Jso
 async def cancel(db: AsyncSession, event_id: int, organizer: User, now: datetime | None = None) -> JsonObject:
     """
     The organiser cancels a tournament before its start (task 47.5): no entry or pairing any more - the arena's last
-    start and its end are set to the start, a Swiss is marked finished - and every player who entered is told
-    (event_cancelled). Refusals: event_organizer_only, event_cancel_closed (started or cancelled already).
+    start and its end are set to the start, a Swiss is marked finished, its start reminders are deleted (task 39.233) -
+    and every player who entered is told (event_cancelled). Refusals: event_organizer_only, event_cancel_closed (started
+    or cancelled already).
     """
     ensure_enabled()
     now = now or _now()
@@ -202,6 +203,10 @@ async def cancel(db: AsyncSession, event_id: int, organizer: User, now: datetime
     db.add(EventAction(event_id=event.id, actor_id=organizer.id, kind="cancelled", created_at=now))
     row.ends_at = row.starts_at
     row.finished_at = now
+    # Nobody is reminded of a start that will not come (task 39.233): the "remind me" rows of the tournament and of any
+    # division go in the same commit; arena.send_reminders also skips a finished arena, for a row a request wrote late.
+    await db.execute(delete(ArenaReminder).where(ArenaReminder.arena_id.in_(
+        select(Arena.id).where(or_(Arena.id == row.id, Arena.parent_id == row.id)))))
     entered = list((await db.execute(select(ArenaPlayer.user_id).where(
         ArenaPlayer.arena_id == row.id, ArenaPlayer.withdrawn_at.is_(None)))).scalars())
     await db.commit()

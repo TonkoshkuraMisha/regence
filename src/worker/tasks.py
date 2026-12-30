@@ -5,10 +5,13 @@ Celery background tasks.
 * analyze_game - the engine review of a just-finished game (the result goes to games.analysis_json), personal puzzles
   from the players' mistakes (src/services/personal_puzzles.py) and laying the game out into the position index
   (src/services/position_index.py), and for a game with a historical bot - where the opponent makes mistakes
-  (src/services/bots/memory.py, record_rival_errors). analyze_imported_game - review and puzzles for a game from another site.
+  (src/services/bots/memory.py, record_rival_errors), and for a rated game the engine match of its review
+  (src/services/engine_match.py, task 58.1). analyze_imported_game - review and puzzles for a game from another site.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
-  review_cheater_flags, index_missed_positions, evaluate_missed_telemetry, purge_old_records - scheduled (the schedule is
+  review_cheater_flags, index_missed_positions, evaluate_missed_telemetry, evaluate_missed_engine_match,
+  review_win_trading (src/services/rating_abuse.py, task 41.6),
+  purge_old_records - scheduled (the schedule is
   src/worker/celery_app.py).
 * send_web_push - a system notification to the player's subscribed browsers (task 24.2, src/services/web_push.py),
   queued when a notification is delivered.
@@ -42,7 +45,15 @@ from src.core.config import settings
 from src.core.types import JsonObject
 from src.db.redis import create_sync_redis_client
 from src.db.reread_guard import GuardedSession
-from src.services import game_import, mailer, personal_puzzles, position_index, tournament_simulation
+from src.services import (
+    engine_match,
+    game_import,
+    mailer,
+    personal_puzzles,
+    position_index,
+    rating_abuse,
+    tournament_simulation,
+)
 from src.services.analysis_service import analysis_service, is_fallback_review
 from src.services.bots import memory as bot_memory
 from src.services.engine_pool import EngineBusyError, EngineFailedError, engine_work, light_analysis
@@ -104,7 +115,8 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
     """
     Performs the background computation and caching of a full game analysis after it finishes: first lays the game out
     into the position index, then computes the review (saved to games.analysis_json; a ready one is not recomputed) and from
-    it - personal puzzles from the players' mistakes. Returns the review report. When the installed engine did not
+    it - personal puzzles from the players' mistakes and the engine match of a rated game (task 58.1, once per game).
+    Returns the review report. When the installed engine did not
     start, the static review is not stored and EngineFailedError is raised before puzzles and rival errors, so the task
     retries like a busy pool (task 39.177).
 
@@ -141,6 +153,15 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
                 # commit here left it unusable, and the rival-errors step below failed on it too.
                 await db.rollback()
                 logger.exception("Personal puzzles extraction failed for game %s", game_id)
+            # The engine match of a rated game (task 58.1) - from the same review, no second engine pass; a failure does not
+            # cancel the review.
+            try:
+                await engine_match.evaluate_game(db, game_id, report)
+            except SoftTimeLimitExceeded:
+                raise
+            except Exception:
+                await db.rollback()
+                logger.exception("Engine match evaluation failed for game %s", game_id)
             # Where the opponent of a historical bot makes mistakes (32.2) - from the same review; a failure does not cancel
             # the review.
             try:
@@ -472,6 +493,51 @@ async def _evaluate_missed_telemetry_async() -> tuple[int, int]:
             return await anticheat.evaluate_missed(db)
     finally:
         await engine.dispose()
+
+
+async def _evaluate_missed_engine_match_async() -> tuple[int, int, int]:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
+    try:
+        async with _task_sessions(engine)() as db:
+            return await engine_match.evaluate_missed(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="evaluate_missed_engine_match", ignore_result=True)
+def evaluate_missed_engine_match() -> int:
+    """
+    Reviewed rated games whose engine match was never written (the step failed after the review) - evaluated now from the
+    stored review, without an engine pass (src/services/engine_match.py, evaluate_missed; task 58.1); once an hour.
+    """
+    evaluated, failed, skipped = _run(_evaluate_missed_engine_match_async())
+    if evaluated or failed or skipped:
+        # Skipped games are logged too: a sweep that only ever skips (reviews lost their depth) is a broken signal.
+        logger.info("Engine match sweep: %s games evaluated, %s failed, %s skipped", evaluated, failed, skipped)
+    return evaluated
+
+
+async def _review_win_trading_async() -> rating_abuse.SweepResult:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
+    try:
+        async with _task_sessions(engine)() as db:
+            return await rating_abuse.sweep(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="review_win_trading", ignore_result=True)
+def review_win_trading() -> int:
+    """
+    Pairs of players whose rated games of the last week look like rating points poured from one into the other - a review
+    request to a moderator about the one who gained (src/services/rating_abuse.py, task 41.6); once a day.
+    """
+    result = _run(_review_win_trading_async())
+    # Every run is logged, also an empty one: a sweep that reads no pair at all looks the same as a quiet day otherwise.
+    logger.info("Win trading sweep: %s pairs read, %s matched, %s requests opened, %s asked lately or marked, "
+                "%s with another open request", result.pairs, result.matched, result.opened, result.skipped,
+                result.already_open)
+    return result.opened
 
 
 @celery_app.task(name="evaluate_missed_telemetry", ignore_result=True)

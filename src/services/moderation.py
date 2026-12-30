@@ -234,16 +234,22 @@ async def periodic_flag_review(db: AsyncSession, now: datetime | None = None) ->
             Report.target_id == user_id, Report.kind.in_(("cheat_review", "appeal")), Report.status == "open"))
         if open_review is not None:
             continue
-        last = await db.scalar(select(func.max(func.coalesce(Report.resolved_at, Report.created_at))).where(
-            Report.target_id == user_id, Report.kind.in_(("cheat_review", "appeal"))))
-        if last is not None and last.tzinfo is None:
-            last = last.replace(tzinfo=UTC)
+        last = await last_review_moment(db, Report.target_id == user_id, Report.kind.in_(("cheat_review", "appeal")))
         if last is not None and last > border:
             continue
         created += await _open_review(db, user_id, None, PERIODIC_CONTEXT)
     if created:
         await db.commit()
     return created
+
+
+async def last_review_moment(db: AsyncSession, *where: ColumnElement[bool]) -> datetime | None:
+    """When the latest report matching `where` was resolved (or opened, if it is still open), as an aware UTC time; None
+    without one. Shared by the periodic flag review and the win-trading sweep (src/services/rating_abuse.py)."""
+    last = await db.scalar(select(func.max(func.coalesce(Report.resolved_at, Report.created_at))).where(*where))
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=UTC)   # SQLite returns naive values
+    return last
 
 
 async def _open_review(db: AsyncSession, target_id: int, game_id: int | None, context: str | None) -> int:
@@ -259,15 +265,18 @@ async def _open_review(db: AsyncSession, target_id: int, game_id: int | None, co
     return int(result.rowcount or 0)   # type: ignore[attr-defined]
 
 
-async def flag_for_review(db: AsyncSession, user: User, game_id: int | None, context: str | None = None) -> None:
+async def flag_for_review(db: AsyncSession, user: User, game_id: int | None, context: str | None = None) -> int:
     """
-    The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto
-    (if there is no open one yet: _open_review). context says why for the moderator (a code: "same_ip_engine:N" - engine
-    requests from the player's address, task 42.12; none - the trust factor fell). The flag itself is not set: only a
-    moderator's mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the
-    trust penalty.
+    The automation (src/services/anticheat.py, engine_match.py, rating_abuse.py) suspects a player - a review
+    request without an author, with reason auto (if there is no open one yet: _open_review). context says why for
+    the moderator (a code: "same_ip_engine:N" - engine requests from the player's address, task 42.12;
+    "engine_match:<share %>:<positions>" - the moves followed the engine review's first line, task 58.1;
+    "win_trading:<games>:<points>:<other account id>" - rating points taken from one opponent over many lopsided
+    short games, task 41.6; none - the trust factor fell). The flag itself is not set: only a moderator's
+    mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the trust
+    penalty. Returns 1 when it opened a request, 0 when the player already had an open one.
     """
-    await _open_review(db, user.id, game_id, context)
+    return await _open_review(db, user.id, game_id, context)
 
 
 async def suggest_translation(db: AsyncSession, user: User, language: str, key: str, current: str | None,
@@ -317,7 +326,7 @@ async def appeal(db: AsyncSession, user: User, comment: str | None) -> Report:
 def _decision_of(appeal_item: Report) -> int | None:
     """The id of the decision a decision appeal is about (subject "report:<id>")."""
     prefix, _, number = (appeal_item.subject or "").partition(":")
-    return int(number) if prefix == "report" and number.isdigit() else None
+    return int(number) if prefix == "report" and number.isascii() and number.isdigit() else None
 
 
 async def decision_appeal(db: AsyncSession, user: User, report_id: int, comment: str | None,
@@ -588,7 +597,7 @@ async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list
 def _parse_subject(subject: str) -> tuple[str, int]:
     """Reference to a text "kind:id" (kind - from SUBJECT_KINDS) -> (kind, id); any other format - refusal report_invalid."""
     kind, _, raw = (subject or "").partition(":")
-    if kind not in SUBJECT_KINDS or not raw.isdigit():
+    if kind not in SUBJECT_KINDS or not (raw.isascii() and raw.isdigit()):
         raise DomainError("report_invalid")
     return kind, int(raw)
 

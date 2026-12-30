@@ -45,12 +45,14 @@ def _recorder(calls: list, name: str, result=None, error: Exception | None = Non
     return fake
 
 
-def _patch_analysis(monkeypatch, calls, *, index_error=None, puzzles_error=None, rival_error=None, report=None):
+def _patch_analysis(monkeypatch, calls, *, index_error=None, puzzles_error=None, rival_error=None, match_error=None,
+                    report=None):
     monkeypatch.setattr(tasks.position_index, "index_by_id", _recorder(calls, "index", error=index_error))
     monkeypatch.setattr(
         tasks.analysis_service, "analyze_full_game", _recorder(calls, "analyze", result=report or {"moves": []})
     )
     monkeypatch.setattr(tasks.personal_puzzles, "extract_for_game", _recorder(calls, "puzzles", error=puzzles_error))
+    monkeypatch.setattr(tasks.engine_match, "evaluate_game", _recorder(calls, "match", error=match_error))
     monkeypatch.setattr(tasks.bot_memory, "record_rival_errors", _recorder(calls, "rival", error=rival_error))
 
 
@@ -58,17 +60,19 @@ def test_analyze_game_runs_all_steps_in_order(monkeypatch):
     calls: list[str] = []
     _patch_analysis(monkeypatch, calls, report={"moves": [1]})
     assert tasks.analyze_game_task(5) == {"moves": [1]}
-    assert calls == ["index", "analyze", "puzzles", "rival"]
+    assert calls == ["index", "analyze", "puzzles", "match", "rival"]
 
 
 def test_analyze_game_survives_side_step_failures(monkeypatch, caplog):
     calls: list[str] = []
     _patch_analysis(
-        monkeypatch, calls, index_error=RuntimeError("i"), puzzles_error=RuntimeError("p"), rival_error=RuntimeError("r")
+        monkeypatch, calls, index_error=RuntimeError("i"), puzzles_error=RuntimeError("p"), rival_error=RuntimeError("r"),
+        match_error=RuntimeError("m"),
     )
     with caplog.at_level(logging.ERROR):
         assert tasks.analyze_game_task(5) == {"moves": []}
-    assert calls == ["index", "analyze", "puzzles", "rival"]
+    assert calls == ["index", "analyze", "puzzles", "match", "rival"]
+    assert "Engine match evaluation failed" in caplog.text
     assert "Position indexing failed" in caplog.text
     assert "Personal puzzles extraction failed" in caplog.text
     assert "Bot rival errors update failed" in caplog.text
@@ -224,6 +228,15 @@ def test_evaluate_missed_telemetry(monkeypatch, result):
     assert tasks.evaluate_missed_telemetry() == result[0]
 
 
+@pytest.mark.parametrize("result", [(0, 0, 0), (3, 1, 2), (0, 0, 5)])
+def test_evaluate_missed_engine_match(monkeypatch, result, caplog):
+    monkeypatch.setattr(tasks.engine_match, "evaluate_missed", _recorder([], "m", result=result))
+    with caplog.at_level(logging.INFO):
+        assert tasks.evaluate_missed_engine_match() == result[0]
+    # A sweep that only skips is logged too: it would mean the signal is dead.
+    assert ("Engine match sweep" in caplog.text) == any(result)
+
+
 @pytest.mark.parametrize("count", [0, 2])
 def test_review_cheater_flags(monkeypatch, count):
     from src.services import moderation
@@ -292,3 +305,15 @@ def test_a_failed_puzzle_extraction_leaves_a_usable_session(monkeypatch, task_db
     monkeypatch.setattr(tasks.bot_memory, "record_rival_errors", rivals)
     assert tasks.analyze_game_task(5) == {"moves": []}
     assert reached == ["rival"]
+
+
+@pytest.mark.parametrize("opened", [0, 2])
+def test_review_win_trading(monkeypatch, opened, caplog):
+    from src.services import rating_abuse
+
+    result = rating_abuse.SweepResult(pairs=5, matched=3, opened=opened)
+    monkeypatch.setattr(rating_abuse, "sweep", _recorder([], "w", result=result))
+    with caplog.at_level(logging.INFO):
+        assert tasks.review_win_trading() == opened
+    # Every run is logged, an empty one too: a sweep that reads nothing must not look like a quiet day.
+    assert f"Win trading sweep: 5 pairs read, 3 matched, {opened} requests opened" in caplog.text

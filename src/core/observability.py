@@ -23,8 +23,9 @@ the number of players per day - Redis (key active_players:<UTC date>, the mark i
 Task 35.17: rejected moves by reason, the lag refund of every accepted move and failed result-and-rating records -
 src/services/game_state.py; active games - the Redis set active_games, read on every /metrics request; the event-loop
 lag of each API process - watch_event_loop_lag, started by src/main.py; whether WAL archiving fails - PostgreSQL's
-pg_stat_archiver, read on every /metrics request (task 43.7). Every alert in ops/prometheus/alerts.yml links
-to its runbook (DEPLOY.md, section "Runbooks").
+pg_stat_archiver, read on every /metrics request (task 43.7); the rated games the anti-cheat sweep cannot evaluate for
+want of a stored review - src/services/engine_match.count_unreviewed, read on every /metrics request (task 58.1). Every
+alert in ops/prometheus/alerts.yml links to its runbook (DEPLOY.md, section "Runbooks").
 """
 
 import asyncio
@@ -155,6 +156,14 @@ WAL_ARCHIVE_FAILING = Gauge(
     "regence_wal_archive_failing", "1 while PostgreSQL's WAL archiving fails (its last attempt failed)",
     multiprocess_mode="mostrecent",
 )
+# Rated games between people the background review never reached in the anti-cheat sweep's window (task 58.1, step 3):
+# the engine-match sweep cannot evaluate them (it makes no engine pass), so they are counted instead of lost silently.
+# Read from the database on every /metrics request (engine_match.count_unreviewed).
+ENGINE_MATCH_UNREVIEWED = Gauge(
+    "regence_engine_match_unreviewed_games",
+    "Rated games between people finished 30 min - 7 days ago with no stored review (no engine-match check possible)",
+    multiprocess_mode="mostrecent",
+)
 # Games between people running now: SCARD of the Redis set active_games, read on every /metrics request.
 ACTIVE_GAMES = Gauge(
     "regence_active_games", "Games between people in progress", multiprocess_mode="mostrecent",
@@ -279,6 +288,19 @@ async def refresh_wal_archive() -> None:
     except Exception as exc:  # a metric must not bring down /metrics
         WAL_ARCHIVE_FAILING.set(1.0)
         logger.warning("WAL archive status unreadable, counted as failing: %s", exc)
+
+
+async def refresh_engine_match_unreviewed() -> None:
+    """Before serving /metrics: how many games of the anti-cheat sweep's window have no stored review (task 58.1). A count
+    that cannot be read keeps the last value and is logged: it is a backlog figure, not an alert of its own."""
+    from src.db.session import AsyncSessionLocal
+    from src.services import engine_match
+
+    try:
+        async with AsyncSessionLocal() as db:
+            ENGINE_MATCH_UNREVIEWED.set(await engine_match.count_unreviewed(db))
+    except Exception as exc:  # a metric must not bring down /metrics
+        logger.warning("Unreviewed games count failed: %s", exc)
 
 
 async def refresh_active_games() -> None:

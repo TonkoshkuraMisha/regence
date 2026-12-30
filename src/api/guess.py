@@ -11,6 +11,7 @@ from src.api.fair_play import optional_user_id
 from src.api.rate_limit import rate_limit
 from src.api.route_params import RowId
 from src.core.errors import ApiError
+from src.core.public_ids import numeric_id
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.guess import GuessPosition
@@ -97,7 +98,8 @@ async def games_with_positions(
         db: AsyncSession = Depends(get_db),
 ) -> JsonObject:
     """Which of the games have selected moments: {game_id: id of the first position} (up to MAX_GAMES games per request)."""
-    game_ids = [int(part) for part in ids.split(",") if part.strip().isdigit()][:MAX_GAMES]  # anything else is skipped
+    # Anything that is not a record id is skipped (a Unicode digit as well: task 39.235).
+    game_ids = [key for part in ids.split(",") if (key := numeric_id(part.strip())) is not None][:MAX_GAMES]
     found = await guess_service.first_positions(db, game_ids)
     return {"games": {str(game_id): position_id for game_id, position_id in found.items()}}
 

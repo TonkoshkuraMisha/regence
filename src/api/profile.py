@@ -1020,7 +1020,7 @@ async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-
     A game link's id (task 35.14b): an old numeric one or a new random public one -> {"id", "public_id"}. The game page
     loads by the numeric id and shows the public one in the address bar. Unknown - 404 game_not_found.
     """
-    if ref.isdigit():
+    if ref.isascii() and ref.isdigit():
         # games.id is a 32-bit integer: a longer number is no game, not a database error (cold audit, task 39.18).
         game = await db.get(Game, int(ref)) if int(ref) <= MAX_NUMERIC_ID else None
     elif PUBLIC_ID_RE.match(ref):

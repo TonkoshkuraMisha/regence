@@ -138,8 +138,8 @@ LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
 # (task_reject_on_worker_lost stays off): a task that kills its worker must not loop.
 ACKS_LATE_TASKS = (
     "simulate_tournament_game", "analyze_game", "analyze_imported_game", "archive_move_telemetry",
-    "index_missed_positions", "evaluate_missed_telemetry", "purge_deleted_accounts", "review_cheater_flags",
-    "purge_old_records",
+    "index_missed_positions", "evaluate_missed_telemetry", "evaluate_missed_engine_match", "purge_deleted_accounts",
+    "review_cheater_flags", "purge_old_records", "review_win_trading",
 )
 # How long Redis waits for an unacknowledged message before handing it to another worker. A message is unacknowledged
 # while an acks_late task runs and while a retry waits for its countdown (a letter's pause reaches
@@ -207,6 +207,7 @@ celery_app.conf.update(
         "purge_old_records": {"queue": ANALYSIS_QUEUE},
         "index_missed_positions": {"queue": ANALYSIS_QUEUE},
         "evaluate_missed_telemetry": {"queue": ANALYSIS_QUEUE},
+        "evaluate_missed_engine_match": {"queue": ANALYSIS_QUEUE},
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
         "arena_rounds": {"queue": NOTIFY_QUEUE},
@@ -223,6 +224,7 @@ celery_app.conf.update(
         "legends_week_start": {"queue": NOTIFY_QUEUE},
         # A weekly batch of database reads: the analysis queue, named so every scheduled task has a route.
         "review_cheater_flags": {"queue": ANALYSIS_QUEUE},
+        "review_win_trading": {"queue": ANALYSIS_QUEUE},
     },
     # Scheduled tasks (the celery beat process, the beat service in docker-compose.prod.yml; the list - DEPLOY.md, section 8c).
     # The warm-up reminder 22.2 - once a day, at 16:00 UTC: evening in Europe.
@@ -245,6 +247,8 @@ celery_app.conf.update(
         "index-missed-positions": {"task": "index_missed_positions", "schedule": crontab(minute=47)},
         # Rated games whose anti-cheat evaluation failed (task 39.230): every hour, at minute 29 - not with the others.
         "evaluate-missed-telemetry": {"task": "evaluate_missed_telemetry", "schedule": crontab(minute=29)},
+        # Reviewed games whose engine match was never written (task 58.1): every hour, at minute 37 - not with the others.
+        "evaluate-missed-engine-match": {"task": "evaluate_missed_engine_match", "schedule": crontab(minute=37)},
         # Arena awards (task 33.5): every 5 minutes - winners get their places soon after the results are final.
         "arena-awards": {"task": "arena_awards", "schedule": crontab(minute="*/5")},
         # Correspondence deadlines (task 17.2): every 10 minutes - a missed day ends the game soon after it passes.
@@ -255,6 +259,8 @@ celery_app.conf.update(
         "beat-heartbeat": {"task": "beat_heartbeat", "schedule": crontab()},
         # Review of old unfair-play flags (task 26.4): on Monday mornings UTC.
         "review-cheater-flags": {"task": "review_cheater_flags", "schedule": crontab(day_of_week=1, hour=6, minute=7)},
+        # Win trading (task 41.6): the last week's rated pairs, once a day at a quiet hour.
+        "review-win-trading": {"task": "review_win_trading", "schedule": crontab(hour=5, minute=19)},
         # Accounts past the deletion grace period are anonymised (task 23.1): once a day, at 04:23 UTC.
         "purge-deleted-accounts": {"task": "purge_deleted_accounts", "schedule": crontab(hour=4, minute=23)},
         # The new legends week is open (task 26.1): Monday morning UTC, at minute 11 - not together with other scheduled tasks.

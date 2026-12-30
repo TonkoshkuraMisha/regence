@@ -168,3 +168,10 @@ async def test_comments_of_a_blocked_player_are_hidden_from_the_blocker(client, 
     # The blocked player still sees their own comment.
     own = client.get(f"{API}/posts/{post_id}", headers=auth(token_user_2)).json()["comments"]
     assert [c["author"] for c in own] == ["player2", "player1"]
+
+
+async def test_a_record_reference_that_is_a_unicode_digit_is_refused(client, token_user_1):
+    """Task 39.235: "\u00b2" passed str.isdigit(), and int() of it raised - a 500 instead of attachment_invalid."""
+    for kind in ("game", "puzzle", "tournament", "library"):
+        bad = post(client, token_user_1, "", {"kind": kind, "ref": "\u00b2"})
+        assert bad.status_code == 400 and bad.json()["detail"]["code"] == "attachment_invalid", (kind, bad.text)

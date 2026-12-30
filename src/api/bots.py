@@ -32,10 +32,10 @@ not
 import asyncio
 import logging
 import random
-import time
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
+import anyio
 import chess
 import chess.pgn
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -304,6 +304,10 @@ class BotGameSaveRequest(BaseModel):
         description="For bot_id='custom' without saving: the opponent name from the constructor",
     )
     ladder: bool = Field(default=False, description="A club ladder game (opened by POST /bots/ladder/start)")
+    ladder_session_id: str | None = Field(
+        default=None, pattern=ladder_service.SESSION_ID_PATTERN,
+        description="The ladder game this save is: the session_id its start returned (task 39.237); none - an old client",
+    )
     tournament_game_id: BodyInt | None = Field(default=None, description="The player's tournament game (task 15.3)")
     assisted: bool = Field(default=False, description="The player used the mentor: a training game")
     blindfold: int | None = Field(default=None, ge=1, le=4, description="Blindfold play (task 19.5): tier 1-4")
@@ -478,8 +482,6 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
     raise DomainValueError("termination_required")
 
 
-# The wall clock of the save-time checks (task 43.5); a test replaces it rather than the global time.time.
-wall_clock = time.time
 
 
 def _counted_game_mark(session: ladder_service.LadderSession | None, bot_base_ms: int | None,
@@ -497,7 +499,7 @@ def _counted_game_mark(session: ladder_service.LadderSession | None, bot_base_ms
         return ladder_service.UNVERIFIED_BOT_MOVE
     player_won = result == (GameResult.WHITE_WINS if payload.player_color == "white" else GameResult.BLACK_WINS)
     if (termination == Termination.TIMEOUT and player_won
-            and not ladder_service.time_win_possible(session, bot_base_ms, wall_clock())):
+            and not ladder_service.time_win_possible(session, bot_base_ms, ladder_service.wall_clock())):
         return ladder_service.UNEARNED_TIME_WIN
     return None
 
@@ -889,7 +891,7 @@ async def _ladder_game_for_save(
 ) -> tuple[ladder_service.LadderSession, int, ladder_service.Rung]:
     """
     The open ladder game that the game being saved corresponds to - opponent, colour and the time control it was started
-    with (task 39.141) - or 409.
+    with (task 39.141), and the session the save names (task 39.237) - or 409.
     """
     session = await ladder_service.get_session(user.id)
     found = ladder_service.find_rung(session.rung_key) if session else None
@@ -901,6 +903,13 @@ async def _ladder_game_for_save(
     if (actual != expected or payload.player_color != session.color
             or not ladder_service.control_matches(session, payload.base_time_ms, payload.increment_ms)):
         raise ApiError(409, "ladder_game_mismatch")
+    # The save names its game (task 39.237): a stale tab's game that a newer start already forfeited would otherwise
+    # match the newer session (same opponent, colour and control) and be counted a second time in its place. Its game is
+    # gone - the code of a save a forfeit overtook (ladder_game_missing), not of a different opponent. A save without the
+    # id (a client from before) is matched as above; a session without one (opened before 39.158) is the named game, as
+    # for a cancel (ladder.abort_unstarted).
+    if payload.ladder_session_id is not None and session.session_id not in (None, payload.ladder_session_id):
+        raise ApiError(409, "ladder_game_missing")
     return session, *found
 
 
@@ -926,6 +935,33 @@ async def _already_saved(db: AsyncSession, user_id: int, save_id: str) -> BotGam
         rating_before=before, rating_delta=delta,
         rating_after=before + delta if before is not None and delta is not None else None,
     )
+
+
+# How long a failed ladder save waits for its claimed session to be put back (seconds, Redis and one database read):
+# longer than any healthy round trip, short enough that a dead Redis does not hold the failed request.
+RESTORE_TIMEOUT_S = 5.0
+
+
+async def _give_back_ladder_claim(user_id: int, claimed: ladder_service.LadderSession, committed_game_id: int | None,
+                                  ) -> None:
+    """
+    Puts a failed ladder save's claimed session back (task 39.232), so the repeat of the save still counts the game -
+    unless the failure came from the commit itself (committed_game_id) and the game is in fact stored: COMMIT reached the
+    server and only its acknowledgement was lost. Then the game is counted already, and a session put back would let the
+    next start forfeit it as a second result. If that cannot be read, the session stays taken: a game's result lost in a
+    rare case is better than counted twice (rating applied once).
+    """
+    if committed_game_id is not None:
+        try:
+            async with db_session.AsyncSessionLocal() as fresh:
+                stored = await fresh.scalar(select(Game.id).where(Game.id == committed_game_id)) is not None
+        except Exception:
+            logger.warning("Ladder save of user %s: commit outcome of game %s unknown, the session is not put back",
+                           user_id, committed_game_id, exc_info=True)
+            return
+        if stored:
+            return
+    await ladder_service.restore_session(user_id, claimed)
 
 
 async def _tournament_game_for_save(
@@ -1142,25 +1178,48 @@ async def save_bot_game(
         if saved is not None:
             return saved
         raise
+    new_game_id = new_game.id        # a plain value: a rollback below expires the row
     ladder_outcome = None
+    claimed: ladder_service.LadderSession | None = None
     if ladder_game is not None:
-        session, rung_index, rung = ladder_game
-        player_score = white_score(result)
-        if payload.player_color == "black" and result != GameResult.DRAW:
-            player_score = 1.0 - player_score
-        ladder_outcome = await ladder_service.apply_result(db, current_user, rung, player_score,
-                                                           session.assisted or server_mark)
-    await product_metrics.record_event(db, current_user.id, product_metrics.GAME_FINISHED)
-    if tournament_game is None:
-        await db.commit()
-    else:
-        # A tournament game is committed together with its result and the rating (record_result commits): a failure
-        # between them must not leave the game written and the result not - a repeat of the save (task 41.44) would find
-        # the game and report it saved while the tournament never heard of it.
-        await db.flush()
+        session = ladder_game[0]
+        # The game counts once (task 39.232): the session is claimed after the insert - so a copy of this same save waits
+        # on the unique client_save_id above and answers with this game - and before the rating. A second save of the
+        # game, or one a new start's forfeit overtook, finds it gone and writes nothing.
+        claimed = await ladder_service.claim_session(user_id, session)
+        if claimed is None:
+            await db.rollback()
+            raise ApiError(409, "ladder_game_missing")
+    committing = False                   # set just before the commit: a failure of the commit itself may have landed
+    try:
+        if ladder_game is not None and claimed is not None:
+            player_score = white_score(result)
+            if payload.player_color == "black" and result != GameResult.DRAW:
+                player_score = 1.0 - player_score
+            # The hint marks of the claimed session: a mark written after the check above is this game's too. (The bot
+            # replies of server_mark were checked on the read: every reply of a finished game is in it already.)
+            ladder_outcome = await ladder_service.apply_result(db, current_user, ladder_game[2], player_score,
+                                                               claimed.assisted or server_mark)
+        await product_metrics.record_event(db, user_id, product_metrics.GAME_FINISHED)
+        if tournament_game is None:
+            committing = True
+            await db.commit()
+        else:
+            # A tournament game is committed together with its result and the rating (record_result commits): a failure
+            # between them must not leave the game written and the result not - a repeat of the save (task 41.44) would
+            # find the game and report it saved while the tournament never heard of it.
+            await db.flush()
+    except BaseException:
+        if claimed is not None:
+            # Not committed (the request's session rolls back): the game is open again for the repeat of the save (task
+            # 41.44). Shielded, so a cancelled request (level-triggered in anyio: every await of this handler would be
+            # cancelled again) still gives its claim back, and bounded, so a Redis that does not answer cannot hold it.
+            # Before the rollback on purpose: a copy of this save waiting on the unique client_save_id goes on only after
+            # the rollback, and by then the session is back for it to claim.
+            with anyio.move_on_after(RESTORE_TIMEOUT_S, shield=True):
+                await _give_back_ladder_claim(user_id, claimed, new_game_id if committing else None)
+        raise
     await db.refresh(new_game)
-    if ladder_game is not None:
-        await ladder_service.clear_session(current_user.id)
     tournament_forfeit = None
     rating_change = None
     if tournament_game is not None:
@@ -1186,9 +1245,14 @@ async def save_bot_game(
             # The ledger row commits with the tournament result below (task 46.7: every rating change is in the ledger).
             rating_ledger.record_side(db, new_game.id, current_user.id, rating_change.category, rating_change.before,
                                       rating_change.delta)
-        await tournament_service.record_result(
-            db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
-        )
+        try:
+            await tournament_service.record_result(
+                db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
+            )
+        except DomainError as exc:
+            # The game was closed after the check above (a leave, or a second save without save_id, task 39.235): the
+            # request's session rolls back - nothing of this save is written - and the client gets the code, not a 500.
+            raise exc.to_http(409) from None
         # Only once the result is committed: a save that failed before it is repeated (task 41.44) and must still find
         # its session. Only this game's session (task 39.154): a game of another tournament started meanwhile keeps its own.
         await tournament_service.take_back_sessions(current_user.id, {tournament_game.game.id})
