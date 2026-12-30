@@ -874,7 +874,7 @@ class Matchmaker:
             is_rated: bool = True,
             odds: JsonObject | None = None,
             commit: bool = True,
-            record: Callable[[AsyncSession, int], None] | None = None,
+            record: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
     ) -> JsonObject | None:
         """
         Creates the game record in ``games`` (status IN_PROGRESS) and returns the data for the Redis state and the
@@ -886,9 +886,10 @@ class Matchmaker:
         from the game's base_time and inc_time, not from the time reduced by odds. odds (``_odds_start``) sets the starting
         position, the sides' starting time and the "hourglass" clock (the hourglass flag). record(session, game_id) adds the
         caller's own row (an arena game, task 42.6) to the game's transaction: it is committed with the game, before the
-        Redis state and match_found, or not at all. Everything the start needs from the database (the players' marks too)
-        is read before the commit, so with commit=True no transaction is left open: the sends that follow never hold a
-        pool connection (task 51.4).
+        Redis state and match_found, or not at all. It may refuse the pair with a MatchmakingError (an arena entry that
+        has left, task 39.234): the transaction is rolled back - no game row stays in it - and the refusal goes up.
+        Everything the start needs from the database (the players' marks too) is read before the commit, so with
+        commit=True no transaction is left open: the sends that follow never hold a pool connection (task 51.4).
         """
         white_user = await self._fresh_user(session, white_id)
         black_user = await self._fresh_user(session, black_id)
@@ -934,7 +935,11 @@ class Matchmaker:
         if record is not None:
             # Flushed on its own, outside the busy-player handling below: a broken constraint of the caller's row is a
             # defect, not "players_busy".
-            record(session, new_game.id)
+            try:
+                await record(session, new_game.id)
+            except MatchmakingError:
+                await session.rollback()          # the refused pair leaves nothing in the caller's session
+                raise
             await session.flush()
         # Read before the live slots are claimed: a query must not autoflush them outside the busy-player handling below.
         marks = await player_marks.pair(session, white_user, black_user, category)
@@ -1170,7 +1175,7 @@ class Matchmaker:
             is_rated: bool = True,
             odds: JsonObject | None = None,
             arena: JsonObject | None = None,
-            record: Callable[[AsyncSession, int], None] | None = None,
+            record: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
     ) -> JsonObject:
         """
         Starts a game with given colours (invitation, rematch, arena pairing). odds -- the starting position and time
