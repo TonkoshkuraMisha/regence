@@ -228,6 +228,15 @@ def test_evaluate_missed_telemetry(monkeypatch, result):
     assert tasks.evaluate_missed_telemetry() == result[0]
 
 
+@pytest.mark.parametrize("result", [(0, 0, 0), (3, 1, 2), (0, 0, 5)])
+def test_evaluate_missed_engine_match(monkeypatch, result, caplog):
+    monkeypatch.setattr(tasks.engine_match, "evaluate_missed", _recorder([], "m", result=result))
+    with caplog.at_level(logging.INFO):
+        assert tasks.evaluate_missed_engine_match() == result[0]
+    # A sweep that only skips is logged too: it would mean the signal is dead.
+    assert ("Engine match sweep" in caplog.text) == any(result)
+
+
 @pytest.mark.parametrize("count", [0, 2])
 def test_review_cheater_flags(monkeypatch, count):
     from src.services import moderation

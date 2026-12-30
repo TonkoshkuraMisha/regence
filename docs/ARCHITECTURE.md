@@ -417,7 +417,9 @@ For each section: what it does → files → where the data comes from → how i
   premove), with counts by phase and by time band from the move telemetry, is stored once in `games.engine_match` (a
   conditional update that is also the "evaluated" mark) with the review's depth. Only a full-depth review signals:
   enough positions at a high share (`AC_THRESHOLDS.engine_match_*`, drawn on the server only towards stricter) asks a
-  moderator for a review (context `engine_match:<share %>:<positions>`); a marked player is not asked about again. The race of two runs is proved on PostgreSQL (`tests/integration/test_engine_match_races.py`).
+  moderator for a review (context `engine_match:<share %>:<positions>`); a marked player is not asked about again. A
+  game whose step failed after the review is evaluated from its stored review by the hourly task
+  `evaluate_missed_engine_match` (`engine_match.evaluate_missed`: finished 30 minutes to 7 days ago, no engine pass). The race of two runs is proved on PostgreSQL (`tests/integration/test_engine_match_races.py`).
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
