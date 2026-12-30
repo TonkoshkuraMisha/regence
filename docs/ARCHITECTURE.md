@@ -499,7 +499,10 @@ For each section: what it does → files → where the data comes from → how i
   in ascending order of measured strength, and a separate rating. Progress is the steps passed, keyed by opponent key
   (the `ladder_beaten` table); the current step is the first unpassed one above the strongest passed one; a new
   opponent shifts nobody's progress (below a passed one it is "skipped"). The fairness of a game is checked by the
-  server: a hint request, a takeback or a substituted opponent — and the game does not count.
+  server: a hint request, a takeback or a substituted opponent — and the game does not count. A game counts once: the
+  save claims its session (`ladder.claim_session`, a compare-and-delete of the same game) after the game's row is
+  inserted and changes the rating under the player's row lock; a second save of the game, or one a new start's forfeit
+  overtook, is refused (409 `ladder_game_missing`); a failure before the commit puts the session back (task 39.232).
 - **Tournaments** (`tournaments.py`, rules — `tournament_rules.py`): round-robin (Berger tables) and knockout. Games of
   bots among themselves are played by a separate worker (`tournament_simulation.py`, the `simulation` queue). A player
   may run any number of tournaments, but the queue holds at most `SIM_IN_FLIGHT_PER_OWNER` (2) bot games of one owner at
@@ -536,7 +539,10 @@ For each section: what it does → files → where the data comes from → how i
   another game, reserved by a parallel start), the next nearest is tried, up to `MAX_PAIRING_ATTEMPTS`. A player in a
   live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6). An opponent whose
   start failed goes back with their own time unless they pressed "stop waiting" meanwhile (`arena.cancel_waiting`
-  leaves a short mark `arena:{id}:cancelled:{uid}`; the put-back is an HSETNX, task 39.207).
+  leaves a short mark `arena:{id}:cancelled:{uid}`; the put-back is an HSETNX, task 39.207). A player who left the
+  arena (`arena.withdraw`) after the press read them is not paired: the game's transaction locks both entries in user
+  id order and refuses the pair if either has left; the game is rolled back and the next nearest is tried, or the
+  presser who left gets `event_withdrawn` (task 39.234).
 - **Berserk** (`arena.berserk`): the game state in Redis is the source of truth. A repeat after a failed commit writes
   the row's mark, and the finish copies the state's marks onto the row, so the +1 for a win is never lost (task 39.207).
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
@@ -1117,7 +1123,8 @@ For each section: what it does → files → where the data comes from → how i
   (push too) carry the title only. The organiser's name is masked like any hidden child's; a child organises without
   free text - no description, the name is the server's ("♞ 3+2", never the nickname); a masked organiser's id is
   hidden too. A cancel re-reads the tournament under the arena lock, and arena.join refuses a finished (cancelled) one
-  under its root lock.
+  under its root lock. A cancel also deletes the start reminders; "remind me" on a cancelled one is refused
+  (`arena_finished`) and the reminder pass skips a finished arena (task 39.233).
 - **The organiser's log and removing a player** (task 47.5c; section 15.7): `event_actions` records announced,
   cancelled and removed (with a reason code from `REMOVE_REASONS`, never free text) in the transaction of the action.
   `POST /events/{id}/remove` takes the entry id from `GET /events/{id}/players` (the organiser's list; an entry id,
