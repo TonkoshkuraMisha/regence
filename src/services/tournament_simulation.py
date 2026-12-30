@@ -32,7 +32,6 @@ import logging
 import math
 import random
 from collections.abc import Callable
-from datetime import UTC, datetime
 
 import chess
 from celery.exceptions import SoftTimeLimitExceeded
@@ -228,7 +227,7 @@ def play_game(
 
 async def claim(db: AsyncSession, game_id: int) -> bool:
     """Takes a tournament game for simulation; False - another worker is already computing it or it has been played."""
-    now = datetime.now(UTC)
+    now = tournaments._now()  # the module's one clock, so a test sets it (task 39.236)
     result = await db.execute(
         update(TournamentGame)
         .where(
@@ -288,7 +287,7 @@ async def save_and_record(
         moves, white_name=_pgn_name(white), white_elo=white.rating,
         black_name=_pgn_name(black), black_elo=black.rating, result=result, termination=termination,
     )
-    now = datetime.now(UTC)
+    now = tournaments._now()  # the module's one clock, so a test sets it (task 39.236)
     game = Game(
         white_player_id=await user_id(white), black_player_id=await user_id(black), pgn=pgn_text, board_fen=final_fen,
         result=result, termination=termination, is_rated=False, base_time_ms=tgame.base_time_ms,
