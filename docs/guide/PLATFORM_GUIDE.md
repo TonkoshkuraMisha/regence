@@ -282,6 +282,12 @@ puzzle, an example of the first technique, an example of saving a game, a fresh 
 and your next mistake. Rated and Timed show their sign: their puzzle is picked only when you begin. Each card says what it
 does: Start or Open.
 
+**Puzzle books** (`/puzzles/books`, signed in): over 1,500 puzzles of a full chess course in 13 books by theme - mate
+in one, attack and defence, pawn promotion, double attack, mate threats, opening traps, mate in two, tactical methods,
+stalemate to the rescue, how a master played, the endgame, masters' combinations and masterpieces. A book is solved in
+order from its first unsolved puzzle, with Previous and Skip; each book's card shows how many you have solved. Book
+puzzles do not change your puzzle rating; they also appear in the themes they belong to.
+
 The solution is checked on the server move by move; a wrong move ends the attempt.
 
 ---

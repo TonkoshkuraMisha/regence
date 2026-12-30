@@ -13,7 +13,7 @@
 // demo, move, giveUp); the server is src/api/puzzles.py and src/services/mate_course.py (also TASKS, EXAM_SIZE and EXAM_MINUTES).
 // For signed-in users only (NeedLogin). The pages are wired in App.tsx.
 // Layout: a task and the final check are played on the main board (board/MainBoardLayout.tsx, task 48.40,
-// CoursePuzzle).
+// CoursePuzzle); the puzzle books (puzzles/PuzzleBooks.tsx, task 48.45) solve their puzzles with the same CoursePuzzle.
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
@@ -91,9 +91,13 @@ function BackLink({to, label}: { to: string; label: string }) {
  * a review (SolutionReplay): the whole solution and, if the mistake was in the starting position, the refutation of the played move,
  * step by step on the board, so that it is clear what the mistake is (owner's feedback 18.11).
  */
-export function CoursePuzzle({puzzle, onDone, column, children}: {
+export function CoursePuzzle({puzzle, onDone, column, children, task, solvedText}: {
     puzzle: PuzzleView;
     onDone: (solved: boolean) => void;
+    /** The task line over the board; by default "White (Black) to play and mate" of the mate course. */
+    task?: string;
+    /** The line after a solved puzzle; by default the mate course's "Checkmate! Puzzle solved." */
+    solvedText?: string;
     /** The page's left column: the way back, the heading and the count of tasks (task 48.40). */
     column: ReactNode;
     /** Actions under the puzzle in the right column (the construction's way on, the final check's "Next puzzle"). */
@@ -192,8 +196,8 @@ export function CoursePuzzle({puzzle, onDone, column, children}: {
             right={(
             <div className="flex flex-col gap-2 min-w-0 text-boxwood-light">
                 <ExplorerControls explorer={explorer}/>
-                <p className="text-amber-200">{t(puzzle.color === 'white' ? 'mateCourse.whiteMates' : 'mateCourse.blackMates')}</p>
-                {outcome === true && <p className="text-emerald-300 flex items-center gap-1" data-testid="course-solved"><Check size={16}/> {t('mateCourse.solved')}</p>}
+                <p className="text-amber-200" data-testid="course-task">{task ?? t(puzzle.color === 'white' ? 'mateCourse.whiteMates' : 'mateCourse.blackMates')}</p>
+                {outcome === true && <p className="text-emerald-300 flex items-center gap-1" data-testid="course-solved"><Check size={16}/> {solvedText ?? t('mateCourse.solved')}</p>}
                 {outcome === false && <p className="text-rose-300 flex items-center gap-1" data-testid="course-failed"><X size={16}/> {t('mateCourse.failed')}</p>}
                 {outcome === null && (
                     <button type="button" onClick={() => void giveUp()} className="self-start text-sm text-amber-400 hover:underline">

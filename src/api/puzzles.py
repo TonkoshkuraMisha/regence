@@ -1,7 +1,7 @@
 # --- FILE: src/api/puzzles.py ---
 """
 Puzzles (task 13.2): serving, move check, hint, "show the solution", the puzzle of the day, the solver profile.
-Defence drills (task 13.6): /defense/*.
+Defence drills (task 13.6): /defense/*. Puzzle books (task 48.45): /books, /books/{code}/{index}.
 
 Guests (task 23.7): /next, /train, /daily, /training, /demo, /previews and the move, hint and give-up of the active puzzle also
 accept a request without a token but with the browser's guest id (the X-Guest-Id header, src/api/deps.py
