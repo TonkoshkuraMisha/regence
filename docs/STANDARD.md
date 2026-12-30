@@ -1449,6 +1449,13 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 30.12.2026 - A protection added to one channel of a result must be added to every channel that writes the same
+  result. The tournament save took the player's row lock and took back its session only for its own game (tasks 43.14,
+  39.153), but the ladder save - the same endpoint, the same read-modify-write of a rating - only read its session and
+  removed it after the commit, so two saves of one game counted it twice and a save racing a new start counted a win and
+  a loss (cold audit 30.12, task 39.232). The rule that should have caught it: the "protection missing on one of the
+  channels" class of the review checklist - when a fix guards a result, list every path that writes it. Guard:
+  `tests/integration/test_ladder_save_races.py`, `tests/test_ladder.py`.
 - 29.12.2026 - A "one at a time" check under a lock must not depend on the order of clock readings. The vacation
   booking (task 39.125) locked the player's row but read the moment before the lock and refused only a vacation "in
   progress" at that moment, so a double click whose requests read the clock in the other order than they took the lock

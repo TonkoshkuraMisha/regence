@@ -469,3 +469,22 @@ async def test_an_abort_of_a_tournament_game_leaves_another_games_session(test_u
     removed = await ladder.abort_unstarted(test_user_1.id, "tournament", tournament_game_id=7)
     assert removed is not None and removed.tournament_game_id == 7
     assert await ladder.get_session(test_user_1.id, "tournament") is None
+
+
+async def test_a_claim_takes_only_the_same_game_and_a_restore_never_replaces_a_newer_one(fake_calibration):
+    """Task 39.232: a save claims the session of the game it checked - with every mark added after its read - and only
+    that game's; putting a claimed session back fills only an empty slot, so a game started since keeps its own."""
+    rung = ladder.rungs()[0]
+    first = await ladder.open_session(7, rung, "white")
+    await ladder.note_analysis(7)                                  # a mark written after the save's read
+    claimed = await ladder.claim_session(7, first)
+    assert claimed is not None and claimed.assisted == "engine_analysis"
+    assert await ladder.get_session(7) is None
+    assert await ladder.claim_session(7, first) is None            # claimed already: a second save gets nothing
+    second = await ladder.open_session(7, rung, "white")
+    assert await ladder.claim_session(7, first) is None            # another game's session is never taken
+    await ladder.restore_session(7, claimed)
+    assert (await ladder.get_session(7)).session_id == second.session_id
+    await ladder.clear_session(7)
+    await ladder.restore_session(7, claimed)
+    assert (await ladder.get_session(7)).session_id == first.session_id

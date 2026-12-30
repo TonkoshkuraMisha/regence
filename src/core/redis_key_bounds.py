@@ -216,6 +216,9 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/services/ladder.py: _store: set: _key(user_id, scope)':
         ('ex=LADDER_SESSION_TTL_S (4 h); take_session getdel / clear_session delete',
          'one per user per scope (2 scopes)'),
+    "src/services/ladder.py: restore_session: set: _key(user_id, 'ladder')":
+        ('ex=LADDER_SESSION_TTL_S (4 h), nx: only into an empty slot; take_session getdel / claim_session delete',
+         'one per user (the ladder scope): puts back the session its own save claimed'),
     'src/services/lag_probe.py: new_ping: set: _key(user_id, nonce)':
         ('ex=PING_TTL_S (30 s); getdel on pong',
          'server-driven: one per PING_EVERY_S (5 s) per open socket (~6 live per socket); socket caps'),

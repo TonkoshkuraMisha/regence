@@ -497,7 +497,10 @@ For each section: what it does → files → where the data comes from → how i
   in ascending order of measured strength, and a separate rating. Progress is the steps passed, keyed by opponent key
   (the `ladder_beaten` table); the current step is the first unpassed one above the strongest passed one; a new
   opponent shifts nobody's progress (below a passed one it is "skipped"). The fairness of a game is checked by the
-  server: a hint request, a takeback or a substituted opponent — and the game does not count.
+  server: a hint request, a takeback or a substituted opponent — and the game does not count. A game counts once: the
+  save claims its session (`ladder.claim_session`, a compare-and-delete of the same game) after the game's row is
+  inserted and changes the rating under the player's row lock; a second save of the game, or one a new start's forfeit
+  overtook, is refused (409 `ladder_game_missing`); a failure before the commit puts the session back (task 39.232).
 - **Tournaments** (`tournaments.py`, rules — `tournament_rules.py`): round-robin (Berger tables) and knockout. Games of
   bots among themselves are played by a separate worker (`tournament_simulation.py`, the `simulation` queue). A player
   may run any number of tournaments, but the queue holds at most `SIM_IN_FLIGHT_PER_OWNER` (2) bot games of one owner at

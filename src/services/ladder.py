@@ -32,6 +32,10 @@ writing the loss (task 45.6). A previous game with no move of the player is canc
 (task 44.7; Black's opponent moving first is not the player's move, task 39.142). Each session carries the id of the
 game it was opened for (session_id, task 39.158): "Cancel" names it, so a cancel from one tab never removes the session
 of a game another tab has started since.
+A save counts the game once (task 39.232): after the game's row is inserted it claims the session (claim_session, a
+compare-and-delete of the same game in one WATCH/MULTI), and only the claimant changes the rating; a second save of the
+same game, or a save that a new start's forfeit overtook, is refused (409 ladder_game_missing) and writes nothing. A
+failure after the claim and before the commit puts the session back (restore_session, only into an empty slot).
 
 The same mechanism guards a tournament game (task A.2): the session has its own scope (SCOPES) -- "ladder" or
 "tournament" -- the move and analysis checks apply to both. A tournament game session is opened by
@@ -306,6 +310,43 @@ async def clear_game_session(user_id: int, tournament_game_ids: Collection[int])
     return removed == "remove"
 
 
+def same_game(session: LadderSession, other: LadderSession) -> bool:
+    """
+    Whether two reads of a session are of the same game: the id the start gave it (task 39.158) and the moment it opened.
+    The marks, the ply and the replies a later request adds do not make it another game.
+    """
+    return (session.session_id, session.started_at, session.rung_key) == (other.session_id, other.started_at,
+                                                                           other.rung_key)
+
+
+async def claim_session(user_id: int, read: LadderSession) -> LadderSession | None:
+    """
+    Takes the player's ladder session for a save that has checked the game against `read` (task 39.232): removed in one
+    WATCH/MULTI only while it is still the same game (same_game), so of two saves of one game - or a save and a new start
+    that forfeits the game (forfeit_abandoned, GETDEL) - exactly one gets it and counts the game. Returns the fresh session
+    (with every mark a later request added), None when it is gone or another game's: the game is not counted again.
+    """
+    taken: list[LadderSession] = []
+
+    def step(session: LadderSession) -> SessionStep:
+        if not same_game(session, read):
+            return "keep"
+        taken[:] = [session]
+        return "remove"
+
+    return taken[0] if await _apply(user_id, "ladder", step) == "remove" else None
+
+
+async def restore_session(user_id: int, session: LadderSession) -> None:
+    """
+    Puts a claimed session back after the save that claimed it failed before its commit (task 39.232), so the repeat of
+    the save (task 41.44) still finds the game open. Only into an empty slot (SET NX): a game the player has started since
+    keeps its own session. Its lifetime starts again (LADDER_SESSION_TTL_S), as every change of a session extends it.
+    """
+    await redis_module.redis_client.set(_key(user_id, "ladder"), json.dumps(asdict(session)), ex=LADDER_SESSION_TTL_S,
+                                        nx=True)
+
+
 async def open_session(
         user_id: int, rung: Rung | str, color: str, scope: Scope = "ladder", tournament_game_id: int | None = None,
         base_time_ms: int | None = None, increment_ms: int | None = None,
@@ -525,14 +566,18 @@ class LadderOutcome:
 async def apply_result(db: AsyncSession, user: User, rung: Rung, score: float, assisted: str | None) -> LadderOutcome:
     """
     Changes the player's rating and marks the rung as passed (without commit). score -- the player's points: 1, 1/2 or 0. A
-    rung
-    is credited by a win over the current opponent; a game with a hint (assisted) changes nothing.
+    rung is credited by a win over the current opponent; a game with a hint (assisted) changes nothing. The player's row is
+    read again under its lock first (task 39.232). Each game reaches it once: a save claims the game's session
+    (claim_session), a new start takes it (forfeit_abandoned).
     """
     items = rungs()
     beaten = await beaten_keys(db, user.id)
     current = current_index(items, beaten)
     if assisted:
         return LadderOutcome(False, assisted, 0, user.ladder_rating, current, False, rung.key)
+    # The rating is a read-modify-write of the player's row: read it fresh under the row's lock (task 39.232; FOR NO KEY
+    # UPDATE, like every users lock), so a ladder result committed since the row was loaded is not written over.
+    await db.refresh(user, with_for_update={"key_share": True})
     # The ladder's own Elo (elo.LADDER): more mobile for the first games.
     k = elo.LADDER.k_factor(user.ladder_rating, user.ladder_games)
     delta = round(k * (score - expected_score(user.ladder_rating, rung.rating)))

@@ -1143,24 +1143,40 @@ async def save_bot_game(
             return saved
         raise
     ladder_outcome = None
+    claimed: ladder_service.LadderSession | None = None
     if ladder_game is not None:
-        session, rung_index, rung = ladder_game
-        player_score = white_score(result)
-        if payload.player_color == "black" and result != GameResult.DRAW:
-            player_score = 1.0 - player_score
-        ladder_outcome = await ladder_service.apply_result(db, current_user, rung, player_score,
-                                                           session.assisted or server_mark)
-    await product_metrics.record_event(db, current_user.id, product_metrics.GAME_FINISHED)
-    if tournament_game is None:
-        await db.commit()
-    else:
-        # A tournament game is committed together with its result and the rating (record_result commits): a failure
-        # between them must not leave the game written and the result not - a repeat of the save (task 41.44) would find
-        # the game and report it saved while the tournament never heard of it.
-        await db.flush()
+        session = ladder_game[0]
+        # The game counts once (task 39.232): the session is claimed after the insert - so a copy of this same save waits
+        # on the unique client_save_id above and answers with this game - and before the rating. A second save of the
+        # game, or one a new start's forfeit overtook, finds it gone and writes nothing.
+        claimed = await ladder_service.claim_session(user_id, session)
+        if claimed is None:
+            await db.rollback()
+            raise ApiError(409, "ladder_game_missing")
+    try:
+        if ladder_game is not None and claimed is not None:
+            player_score = white_score(result)
+            if payload.player_color == "black" and result != GameResult.DRAW:
+                player_score = 1.0 - player_score
+            # The marks of the claimed session: a mark written after the check above is this game's too.
+            ladder_outcome = await ladder_service.apply_result(db, current_user, ladder_game[2], player_score,
+                                                               claimed.assisted or server_mark)
+        await product_metrics.record_event(db, user_id, product_metrics.GAME_FINISHED)
+        if tournament_game is None:
+            await db.commit()
+        else:
+            # A tournament game is committed together with its result and the rating (record_result commits): a failure
+            # between them must not leave the game written and the result not - a repeat of the save (task 41.44) would
+            # find the game and report it saved while the tournament never heard of it.
+            await db.flush()
+    except BaseException:
+        if claimed is not None:
+            # Not committed (the request's session rolls back): the game is open again for the repeat of the save (task
+            # 41.44), unless a new game took its place meanwhile (restore_session writes only into an empty slot). Also on
+            # a cancelled request: the claim must not outlive a save that never landed.
+            await ladder_service.restore_session(user_id, claimed)
+        raise
     await db.refresh(new_game)
-    if ladder_game is not None:
-        await ladder_service.clear_session(current_user.id)
     tournament_forfeit = None
     rating_change = None
     if tournament_game is not None:
