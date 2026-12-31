@@ -180,8 +180,10 @@ async def remove_member(db: AsyncSession, user_id: int) -> bool:
     # alone (task 45.17, B-10) kept a second leave of the same player from deleting the row twice, but two members
     # leaving at once each saw the other's uncommitted-deleted row as still there: nobody deleted the team (an empty
     # team kept its name forever), or an owner who had left kept the team. Leaves of one team now run one after another,
-    # and the second sees the first's commit. The team id is read before the lock, so a membership that moved meanwhile
-    # is read again.
+    # and the second sees the first's commit. FOR UPDATE, not FOR NO KEY UPDATE as the users locks are: the row may be
+    # deleted, and FOR UPDATE also holds back a join's insert (its foreign key check takes FOR KEY SHARE on the team), so
+    # a join racing the last leave either finds the team gone or is seen as the heir. The team id is read before the
+    # lock, so a membership that moved meanwhile is read again.
     for _ in range(LEAVE_ATTEMPTS):
         team_id = await db.scalar(select(TeamMember.team_id).where(TeamMember.user_id == user_id))
         if team_id is None:
@@ -195,6 +197,7 @@ async def remove_member(db: AsyncSession, user_id: int) -> bool:
         if member is not None:
             break
     else:
+        logger.warning("team leave gave up: the membership of user %s kept moving between teams", user_id)
         return False
     await db.delete(member)
     await db.flush()

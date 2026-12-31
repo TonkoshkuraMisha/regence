@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import func, select
 
+from src.core.errors import DomainError
 from src.models.team import Team, TeamMember
 from src.models.user import User
 from src.services import league
@@ -54,8 +55,10 @@ async def _leave_together(pg, first: int, second: int) -> None:
                 await db2.commit()
 
         task = asyncio.create_task(other())
-        assert await another_waits_on_a_lock(pg), "the second leave did not wait for the first"
-        await db.commit()
+        try:
+            assert await another_waits_on_a_lock(pg), "the second leave did not wait for the first"
+        finally:
+            await db.commit()
     await task
 
 
@@ -75,3 +78,33 @@ async def test_the_owner_and_the_heir_leaving_at_once_hand_the_team_to_who_stays
         assert team is not None
         assert team.owner_id == stays
         assert list(await db.scalars(select(TeamMember.user_id))) == [stays]
+
+
+async def test_a_join_racing_the_last_leave_finds_the_team_gone(pg):
+    """The join's insert waits for the team row the leave locked FOR UPDATE, then fails its foreign key: team_not_found."""
+    team_id, (last,) = await _team(pg, 1)
+    async with pg() as db:
+        newcomer = User(username="newcomer", hashed_password="pw")
+        db.add(newcomer)
+        await db.commit()
+        newcomer_id = newcomer.id
+
+    async def join() -> str:
+        async with pg() as db2:
+            try:
+                await league.join_team(db2, await db2.get(User, newcomer_id), team_id)
+            except DomainError as exc:
+                return exc.code
+            return "joined"
+
+    async with pg() as db:
+        assert await league.remove_member(db, last)
+        task = asyncio.create_task(join())
+        try:
+            assert await another_waits_on_a_lock(pg), "the join did not wait for the leave"
+        finally:
+            await db.commit()
+    assert await task == "team_not_found"
+    async with pg() as db:
+        assert await db.get(Team, team_id) is None
+        assert await db.scalar(select(func.count()).select_from(TeamMember)) == 0
