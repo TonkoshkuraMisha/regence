@@ -117,6 +117,7 @@ export const NAV_GROUPS: NavGroup[] = [
             {to: '/puzzles', label: 'puzzles.modes.rated', glyph: MODE_GLYPHS.rated, state: {mode: 'rated'}, section: 'practice'},
             {to: '/puzzles', label: 'puzzles.modes.timed', glyph: MODE_GLYPHS.timed, state: {mode: 'timed'}, signedIn: true, section: 'practice'},
             {to: '/puzzles', label: 'puzzles.modes.themes', glyph: MODE_GLYPHS.themes, state: {mode: 'themes'}, section: 'practice'},
+            {to: '/puzzles/books', label: 'nav.items.puzzleBooks', glyph: 'books', signedIn: true, section: 'practice'},
             {to: '/puzzles', label: 'puzzles.modes.daily', glyph: MODE_GLYPHS.daily, state: {mode: 'daily'}, section: 'puzzlesDaily'},
             {to: '/puzzles', label: 'puzzles.modes.personal', glyph: MODE_GLYPHS.personal, state: {mode: 'personal'}, signedIn: true, section: 'puzzlesDaily'},
             {to: '/puzzles', label: 'puzzles.modes.defense', glyph: MODE_GLYPHS.defense, state: {mode: 'defense'}, signedIn: true, section: 'defence'},

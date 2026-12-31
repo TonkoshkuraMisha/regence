@@ -28,7 +28,20 @@ export interface PuzzleView {
     run?: TimedRun;
     /** Tactic training: the puzzle's stage (mixed set — null). */
     stage?: number | null;
+    /** The puzzle's goal by its themes (mate, draw, promotion, material); null when its themes are hidden. */
+    goal?: string | null;
 }
+
+/** A puzzle book (task 48.45): its code, size, the player's solved count and the first unsolved puzzle (null: done). */
+export interface PuzzleBook {
+    code: string;
+    total: number;
+    solved: number;
+    next: number | null;
+}
+
+/** A started book puzzle: its place in the book and whether the player solved it before. */
+export type BookTask = PuzzleView & { book: string; index: number; total: number; solved_before: boolean };
 
 /**
  * Timed run (3 or 5 minutes): the server counts the score, mistakes and time left; the client only shows the timer.
@@ -378,6 +391,10 @@ export const puzzlesApi = {
     /** Start a course puzzle: the index-th puzzle of the pattern by difficulty; it does not change the puzzle rating. */
     mateTask: (theme: string, index: number) =>
         request<PuzzleView & { course: string; index: number }>(`/course/mates/${encodeURIComponent(theme)}/${index}`),
+    /** The puzzle books with the player's progress (task 48.45). */
+    books: () => request<{ books: PuzzleBook[] }>('/books'),
+    /** Start the index-th puzzle of a book (book order); it does not change the puzzle rating. */
+    bookTask: (code: string, index: number) => request<BookTask>(`/books/${encodeURIComponent(code)}/${index}`),
     /** A puzzle matching the solver's rating (and by theme), excluding recently solved ones. */
     next: (theme?: string | null) => request<PuzzleView>(`/next${theme ? `?theme=${encodeURIComponent(theme)}` : ''}`),
     /** Puzzle of the day — the same for everyone, by UTC date. */

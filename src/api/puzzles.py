@@ -1,7 +1,7 @@
 # --- FILE: src/api/puzzles.py ---
 """
 Puzzles (task 13.2): serving, move check, hint, "show the solution", the puzzle of the day, the solver profile.
-Defence drills (task 13.6): /defense/*.
+Defence drills (task 13.6): /defense/*. Puzzle books (task 48.45): /books, /books/{code}/{index}.
 
 Guests (task 23.7): /next, /train, /daily, /training, /demo, /previews and the move, hint and give-up of the active puzzle also
 accept a request without a token but with the browser's guest id (the X-Guest-Id header, src/api/deps.py
@@ -23,7 +23,15 @@ from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
-from src.services import defense_drills, generated_drills, kid_mode, personal_puzzles, puzzle_leaders, puzzle_previews
+from src.services import (
+    defense_drills,
+    generated_drills,
+    kid_mode,
+    personal_puzzles,
+    puzzle_books,
+    puzzle_leaders,
+    puzzle_previews,
+)
 from src.services import mate_course as mate_course_service
 from src.services import puzzles as service
 
@@ -281,6 +289,23 @@ async def mate_course_task(theme: str, index: RowId, user: User = Depends(get_cu
     except service.PuzzleError as exc:
         raise _http(exc) from exc
     return {**service.public_view(puzzle), "course": theme, "index": index}
+
+
+@router.get("/books", response_model=None)
+async def books(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The puzzle books (task 48.45): each book's size, the player's solved count and the first unsolved puzzle."""
+    return await puzzle_books.overview(db, user)
+
+
+@router.get("/books/{code}/{index}", response_model=None)
+async def book_task(code: str, index: RowId, user: User = Depends(get_current_user),
+                    db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """Start the index-th puzzle of a book (book order); it does not change the puzzle rating."""
+    try:
+        puzzle, total, solved_before = await puzzle_books.start_task(db, user, code, index)
+    except service.PuzzleError as exc:
+        raise _http(exc) from exc
+    return {**service.public_view(puzzle), "book": code, "index": index, "total": total, "solved_before": solved_before}
 
 
 @router.post("/timed/start", response_model=None)

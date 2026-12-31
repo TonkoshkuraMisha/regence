@@ -116,6 +116,8 @@ const BasicsSectionPage = lazy(() => import('./components/learn/BasicsPage').the
 const BasicsCertificatePage = lazy(() => import('./components/learn/BasicsCertificate').then((m) => ({default: m.BasicsCertificatePage})));
 const MateConstructionPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateConstructionPage})));
 const MateCoursePage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateCoursePage})));
+const PuzzleBooksPage = lazy(() => import('./components/puzzles/PuzzleBooks').then((m) => ({default: m.PuzzleBooksPage})));
+const PuzzleBookPage = lazy(() => import('./components/puzzles/PuzzleBooks').then((m) => ({default: m.PuzzleBookPage})));
 const MateExamPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateExamPage})));
 const ClassicGamePage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicGamePage})));
 const ClassicsPage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicsPage})));
@@ -697,6 +699,8 @@ export default function App() {
                     <Route path="/challenge/:inviteCode" element={<Chessboard key={boardKey(token)}/>}/>
                     <Route path="/leaderboard" element={<Leaderboard/>}/>
                     <Route path="/puzzles" element={<PuzzlesPage/>}/>
+                    <Route path="/puzzles/books" element={<PuzzleBooksPage/>}/>
+                    <Route path="/puzzles/books/:code" element={<PuzzleBookPage/>}/>
                     <Route path="/learn" element={<LearnPage/>}/>
                         <Route path="/learn/course" element={<SupercoursePage/>}/>
                         <Route path="/learn/basics" element={<BasicsPage/>}/>
