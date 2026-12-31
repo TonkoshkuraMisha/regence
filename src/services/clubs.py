@@ -62,6 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from src.core.errors import ApiError, DomainError
+from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.game import Game
@@ -612,6 +613,9 @@ async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, not
     kid_mode.ensure_not_kid(coach, "club_kid_mode")
     moderation.ensure_may_write(coach)
     club = await _coached(db, club_id, coach)
+    # A date without a timezone is taken as UTC, how every moment is stored (task 39.242: comparing it with the aware
+    # clock raised TypeError - a 500).
+    due_at = as_utc(due_at) if due_at is not None else None
     if due_at is not None and due_at <= _now():
         raise DomainError("club_due_past")
     row = ClubAssignment(club_id=club.id, title=club_rules.title(title),
