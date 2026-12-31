@@ -38,9 +38,15 @@ evaluation rolls back and leaves the game unevaluated; the hourly sweep evaluate
 evaluate_missed_engine_match) then evaluates such a game from its stored review: rated, completed, not a simulation, between
 two people, with a stored review and no result, finished between RETRY_WINDOW and RETRY_GRACE ago. A game the background
 review never reached (its task dropped after five busy-engine retries, the broker down at the game's end) has no stored
-review and stays unevaluated: the sweep makes no engine pass (ToDo 58.1 keeps it as remaining work). Such games are
-counted, so they are seen rather than lost silently: count_unreviewed, the same window and players with no stored review,
-read on every /metrics request into regence_engine_match_unreviewed_games (src/core/observability.py, step 3). Right after the
+review is not evaluated by this sweep, which makes no engine pass. Such games are counted, so they are seen rather than
+lost silently: count_unreviewed, the same window and players with no stored review, read on every /metrics request into
+regence_engine_match_unreviewed_games (src/core/observability.py, step 3). And they are sent for their review again (step
+4, the worker task rereview_unreviewed_games, once an hour): the newest unreviewed games (unreviewed_ids), at most
+REREVIEW_BATCH a run, each at most once per REREVIEW_SPACING (a Redis mark, rereview_key, set with NX before the task is
+published), and only while the analysis queue is not long (the engine fuse of task 41.13: a re-review run lighter would
+not signal anyway). The regular review task (analyze_game) does the work through the engine pool, stores the review and
+evaluates the engine match as it does after any game; the engine budget grows by at most REREVIEW_BATCH reviews an
+hour, and not at all while players' own reviews queue up. Right after the
 release that added the column, the games of the week before it have reviews without a depth: the sweep reads them each
 hour and skips them until they leave the window (counted as skipped, newest first, so they never hold up a newer game).
 
@@ -91,6 +97,17 @@ RETRY_WINDOW = timedelta(days=7)
 # depth, one that does not replay) is read again each hour until it leaves the window; newest first, so it never holds up a
 # newer game.
 RETRY_BATCH = 200
+# Re-reviews (step 4): at most this many unreviewed games are sent to the review queue per hourly run - the engine budget
+# grows by at most this many reviews an hour.
+REREVIEW_BATCH = 10
+# A game sent for a re-review is not sent again for this long: its review waits in the queue or retries on a busy engine
+# meanwhile (five retries ENGINE_BUSY_RETRY_S apart), so an hourly run does not stack copies of it.
+REREVIEW_SPACING = timedelta(hours=6)
+# How many of the newest unreviewed games a run reads: more than can carry a mark at once (REREVIEW_BATCH a run over
+# REREVIEW_SPACING), so marked games never hide the ones still to send.
+REREVIEW_SCAN = REREVIEW_BATCH * (REREVIEW_SPACING // timedelta(hours=1) + 1)
+# The Redis key of a game's re-review mark (TTL REREVIEW_SPACING; src/core/redis_key_bounds.py).
+REREVIEW_KEY_PREFIX = "engine_match:rereview:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,6 +315,24 @@ async def count_unreviewed(db: AsyncSession, now: datetime | None = None) -> int
     """
     window = _sweep_window(now or datetime.now(UTC)).where(Game.analysis_json.is_(None)).subquery()
     return int(await db.scalar(select(func.count()).select_from(window)) or 0)
+
+
+async def unreviewed_ids(db: AsyncSession, now: datetime | None = None, limit: int = REREVIEW_SCAN) -> list[int]:
+    """
+    The games count_unreviewed counts, newest first, as plain ids for the re-review run (step 4); the read's transaction
+    is ended before the caller goes to Redis and the broker.
+    """
+    ids = list((await db.execute(
+        _sweep_window(now or datetime.now(UTC)).where(Game.analysis_json.is_(None))
+        .order_by(Game.finished_at.desc(), Game.id.desc()).limit(limit)
+    )).scalars())
+    await db.rollback()
+    return ids
+
+
+def rereview_key(game_id: int) -> str:
+    """The Redis key of a game's re-review mark (REREVIEW_SPACING)."""
+    return f"{REREVIEW_KEY_PREFIX}{game_id}"
 
 
 async def evaluate_missed(db: AsyncSession, now: datetime | None = None,

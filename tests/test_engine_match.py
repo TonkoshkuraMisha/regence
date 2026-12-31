@@ -319,6 +319,36 @@ async def test_the_games_the_review_never_reached_are_counted_not_lost(db_sessio
 
 
 @pytest.mark.asyncio
+async def test_the_games_to_review_again_are_the_counted_ones_newest_first(db_session):
+    """Step 4: the re-review run reads the same games count_unreviewed counts, newest first, up to its limit."""
+    games = []
+    for days, name in ((3, "older"), (1, "newer"), (2, "middle")):
+        game, _, _, _ = await _game(db_session, name=name)
+        game.finished_at = SWEEP_NOW - timedelta(days=days)
+        games.append(game)
+    reviewed, report, _, _ = await _game(db_session, name="seen")
+    await _stored(db_session, reviewed, report)
+    older, newer, middle = (game.id for game in games)
+
+    assert await engine_match.unreviewed_ids(db_session, now=SWEEP_NOW) == [newer, middle, older]
+    assert await engine_match.unreviewed_ids(db_session, now=SWEEP_NOW, limit=2) == [newer, middle]
+    assert await engine_match.count_unreviewed(db_session, now=SWEEP_NOW) == 3
+
+
+def test_a_run_reads_more_games_than_can_carry_a_mark():
+    """Marked games (sent in the last REREVIEW_SPACING) must not fill the read and hide the ones still to send."""
+    runs_per_spacing = engine_match.REREVIEW_SPACING // timedelta(hours=1)
+    assert engine_match.REREVIEW_BATCH * runs_per_spacing < engine_match.REREVIEW_SCAN
+
+
+def test_the_rereview_run_is_scheduled_hourly_on_the_analysis_queue():
+    from src.worker.celery_app import celery_app
+
+    assert "rereview_unreviewed_games" in {entry["task"] for entry in celery_app.conf.beat_schedule.values()}
+    assert celery_app.conf.task_routes["rereview_unreviewed_games"] == {"queue": "analysis"}
+
+
+@pytest.mark.asyncio
 async def test_the_unreviewed_gauge_is_refreshed_and_a_failed_count_keeps_the_last_value(monkeypatch):
     from prometheus_client import REGISTRY
 

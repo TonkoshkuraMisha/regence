@@ -10,6 +10,7 @@ Celery background tasks.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
   review_cheater_flags, index_missed_positions, evaluate_missed_telemetry, evaluate_missed_engine_match,
+  rereview_unreviewed_games (the review again for games it never reached, task 58.1),
   review_win_trading (src/services/rating_abuse.py, task 41.6),
   purge_old_records - scheduled (the schedule is
   src/worker/celery_app.py).
@@ -515,6 +516,63 @@ def evaluate_missed_engine_match() -> int:
         # Skipped games are logged too: a sweep that only ever skips (reviews lost their depth) is a broken signal.
         logger.info("Engine match sweep: %s games evaluated, %s failed, %s skipped", evaluated, failed, skipped)
     return evaluated
+
+
+async def _unreviewed_ids_async() -> list[int]:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
+    try:
+        async with _task_sessions(engine)() as db:
+            return await engine_match.unreviewed_ids(db)
+    finally:
+        await engine.dispose()
+
+
+def send_rereviews(game_ids: list[int], client: "redis.Redis") -> int:  # noqa: UP037 - redis.Redis is generic in stubs only
+    """
+    Publishes the review task for the games without a mark, newest first, at most engine_match.REREVIEW_BATCH; the mark
+    is set with NX before the publish, so two runs at once send a game once. A failed publish takes its mark back and ends
+    the run (the broker is down: the next games would fail the same way). Returns how many were sent.
+    """
+    spacing_s = int(engine_match.REREVIEW_SPACING.total_seconds())
+    sent = 0
+    for game_id in game_ids:
+        if sent >= engine_match.REREVIEW_BATCH:
+            break
+        key = engine_match.rereview_key(game_id)
+        if not client.set(key, 1, nx=True, ex=spacing_s):
+            continue
+        try:
+            analyze_game_task.apply_async(args=(game_id,), retry=False)
+        except Exception:
+            client.delete(key)
+            logger.exception("Could not send game %s for its review again", game_id)
+            break
+        sent += 1
+    return sent
+
+
+@celery_app.task(name="rereview_unreviewed_games", ignore_result=True)
+def rereview_unreviewed_games() -> int:
+    """
+    Rated games the background review never reached (its task dropped after five busy-engine retries, the broker down at
+    the game's end) are sent for their review again, so their engine match is evaluated (task 58.1, step 4;
+    src/services/engine_match.py): once an hour, at most engine_match.REREVIEW_BATCH, and nothing while the analysis queue
+    is long - players' own reviews come first. Returns how many were sent.
+    """
+    if analysis_queue_is_long():
+        logger.info("Re-reviews skipped: the analysis queue is long")
+        return 0
+    game_ids = _run(_unreviewed_ids_async())
+    if not game_ids:
+        return 0
+    try:
+        with create_sync_redis_client() as client:
+            sent = send_rereviews(game_ids, client)
+    except redis.RedisError:
+        logger.exception("Re-reviews skipped: Redis is unavailable for their marks")
+        return 0
+    logger.info("Re-reviews: %s of %s unreviewed games sent", sent, len(game_ids))
+    return sent
 
 
 async def _review_win_trading_async() -> rating_abuse.SweepResult:

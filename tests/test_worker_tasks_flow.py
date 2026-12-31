@@ -9,6 +9,7 @@ import asyncio
 import logging
 
 import pytest
+import redis
 from celery.exceptions import Retry
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -235,6 +236,96 @@ def test_evaluate_missed_engine_match(monkeypatch, result, caplog):
         assert tasks.evaluate_missed_engine_match() == result[0]
     # A sweep that only skips is logged too: it would mean the signal is dead.
     assert ("Engine match sweep" in caplog.text) == any(result)
+
+
+class _Marks:
+    """A stand-in for the Redis client of send_rereviews: SET NX EX and DELETE on a dict (the race is proved on a real
+    Redis, tests/integration/test_engine_match_races.py)."""
+
+    def __init__(self, marked=()):
+        self.keys = {tasks.engine_match.rereview_key(game_id): 1 for game_id in marked}
+        self.ttls = {}
+
+    def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.keys:
+            return None
+        self.keys[key], self.ttls[key] = value, ex
+        return True
+
+    def delete(self, key):
+        self.keys.pop(key, None)
+
+
+def _published(monkeypatch, fail_on=None):
+    sent = []
+
+    def apply_async(args, retry):
+        if args[0] == fail_on:
+            raise ConnectionError("broker down")
+        sent.append(args[0])
+
+    monkeypatch.setattr(tasks.analyze_game_task, "apply_async", apply_async)
+    return sent
+
+
+def test_rereviews_skip_marked_games_and_stop_at_the_batch(monkeypatch):
+    sent = _published(monkeypatch)
+    marks = _Marks(marked=[2])
+    ids = list(range(1, 30))
+
+    assert tasks.send_rereviews(ids, marks) == tasks.engine_match.REREVIEW_BATCH
+    assert sent == [1] + list(range(3, 3 + tasks.engine_match.REREVIEW_BATCH - 1))
+    spacing_s = int(tasks.engine_match.REREVIEW_SPACING.total_seconds())
+    assert all(marks.ttls[tasks.engine_match.rereview_key(game_id)] == spacing_s for game_id in sent)
+
+
+def test_a_failed_publish_takes_its_mark_back_and_ends_the_run(monkeypatch, caplog):
+    sent = _published(monkeypatch, fail_on=2)
+    marks = _Marks()
+
+    assert tasks.send_rereviews([1, 2, 3], marks) == 1
+    assert sent == [1]
+    assert tasks.engine_match.rereview_key(2) not in marks.keys   # the next run sends it
+    assert tasks.engine_match.rereview_key(3) not in marks.keys   # never tried: the broker is down
+    assert "Could not send game 2" in caplog.text
+
+
+def test_no_rereviews_while_the_analysis_queue_is_long(monkeypatch):
+    monkeypatch.setattr(tasks, "analysis_queue_is_long", lambda: True)
+    monkeypatch.setattr(tasks.engine_match, "unreviewed_ids", _recorder(read := [], "ids", result=[1]))
+    assert tasks.rereview_unreviewed_games() == 0
+    assert read == []                                            # not even the read
+
+
+def test_rereviews_read_the_games_and_send_them(monkeypatch):
+    monkeypatch.setattr(tasks, "analysis_queue_is_long", lambda: False)
+    monkeypatch.setattr(tasks.engine_match, "unreviewed_ids", _recorder([], "ids", result=[5, 4]))
+    sent = _published(monkeypatch)
+    marks = _Marks()
+
+    class _Client:
+        def __enter__(self):
+            return marks
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(tasks, "create_sync_redis_client", _Client)
+    assert tasks.rereview_unreviewed_games() == 2
+    assert sent == [5, 4]
+
+
+def test_rereviews_without_redis_send_nothing(monkeypatch, caplog):
+    monkeypatch.setattr(tasks, "analysis_queue_is_long", lambda: False)
+    monkeypatch.setattr(tasks.engine_match, "unreviewed_ids", _recorder([], "ids", result=[5]))
+    sent = _published(monkeypatch)
+
+    def down():
+        raise redis.ConnectionError("down")
+
+    monkeypatch.setattr(tasks, "create_sync_redis_client", down)
+    assert tasks.rereview_unreviewed_games() == 0
+    assert sent == [] and "Redis is unavailable" in caplog.text
 
 
 @pytest.mark.parametrize("count", [0, 2])
