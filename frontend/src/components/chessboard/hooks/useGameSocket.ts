@@ -79,7 +79,7 @@ import {useSocketFallback} from './useSocketFallback';
 export {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock} from './useServerPoll';
 // The claim panel's drop rule, moved to offerEvents.ts (48.13 step 100), kept importable from here for the hook's tests.
 export {opponentGoneOnDrop} from '../offerEvents';
-import {berserkFrom} from '../gameEvents';
+import {berserkFrom, eventForOwnGame, eventForShownGame} from '../gameEvents';
 import type {BerserkState, GameEvent, RatingChange} from '../gameEvents';
 import {matchStart} from '../matchStart';
 import {watchStart} from '../watchStart';
@@ -421,18 +421,10 @@ export function useGameSocket({
      * Without this check a late game_over of the previous game would end the new one (a rematch),
      * and moves of a game the player was watching before starting their own would land on their board.
      */
-    const isCurrentGameEvent = useCallback((data: GameEvent): boolean => {
-        if (data?.game_id === undefined || data?.game_id === null) return true;
-        const gid = Number(data.game_id);
-        return gid === gameIdRef.current || gid === spectatingRef.current;
-    }, [gameIdRef]);
-
-    /** The event refers to one's own game, not a watched one: draw and rematch offers are not needed by a spectator. */
-    const isOwnGameEvent = useCallback((data: GameEvent): boolean => {
-        if (gameIdRef.current === null) return false;
-        if (data?.game_id === undefined || data?.game_id === null) return true;
-        return Number(data.game_id) === gameIdRef.current;
-    }, [gameIdRef]);
+    // Which game an event is about, read at the moment it arrives (gameEvents.ts: the shown game, the player's own).
+    const isCurrentGameEvent = useCallback((data: GameEvent): boolean =>
+        eventForShownGame(data, gameIdRef.current, spectatingRef.current), [gameIdRef]);
+    const isOwnGameEvent = useCallback((data: GameEvent): boolean => eventForOwnGame(data, gameIdRef.current), [gameIdRef]);
 
     // The move in hand is dropped - an open promotion choice and the premoves - when the game on the board ends or another
     // one takes its place (as Chessboard's own dropMoveInHand does for the player's actions).
