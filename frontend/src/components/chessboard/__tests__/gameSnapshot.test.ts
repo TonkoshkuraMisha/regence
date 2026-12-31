@@ -4,7 +4,7 @@
 
 import {describe, expect, it, vi} from 'vitest';
 import {
-    FALLBACK_BASE_TIME_MS, activePollStep, drawStatusAfterMove, drawStatusAfterSnapshot, eventPlayer, ownDrawOffer, incomingDrawOffer, matchSnapshotStep, snapshotArena, snapshotClocks, snapshotPlayers,
+    FALLBACK_BASE_TIME_MS, activePollStep, clockSyncClocks, eventClocks, moveSoundSan, drawStatusAfterMove, drawStatusAfterSnapshot, eventPlayer, ownDrawOffer, incomingDrawOffer, matchSnapshotStep, snapshotArena, snapshotClocks, snapshotPlayers,
     missedGameResult, pollDue, versionStep,
 } from '../gameSnapshot';
 import {status} from '../status';
@@ -238,5 +238,37 @@ describe('pollDue (48.13 step 78)', () => {
         expect(pollDue(10_001, true, false, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: false});
         expect(pollDue(10_001, false, true, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: true});
         expect(pollDue(10_001, true, true, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: true});
+    });
+});
+
+
+describe('eventClocks (task 48.13, step 110)', () => {
+    it('only the sides the event carries, as numbers', () => {
+        expect(eventClocks({white_time_ms: '61000', black_time_ms: 59000})).toEqual({white: 61000, black: 59000});
+        expect(eventClocks({black_time_ms: 0})).toEqual({black: 0});
+        expect(eventClocks({})).toEqual({});
+    });
+});
+
+describe('clockSyncClocks (task 42.17)', () => {
+    it('applies to the position shown only', () => {
+        const sync = {state_version: '7', white_time_ms: 30000, black_time_ms: '45000'};
+        expect(clockSyncClocks(sync, 7)).toEqual({white: 30000, black: 45000});
+        expect(clockSyncClocks(sync, 8)).toBeNull();          // a newer move brings its own clocks
+        expect(clockSyncClocks(sync, 6)).toBeNull();
+    });
+});
+
+describe('moveSoundSan', () => {
+    const history = [{san: 'e4'}, {san: 'Qh5+'}];
+
+    it("the event's SAN, else the last move of the history", () => {
+        expect(moveSoundSan({san: 'Nf3'}, history)).toBe('Nf3');
+        expect(moveSoundSan({}, history)).toBe('Qh5+');
+        expect(moveSoundSan({san: ''}, [])).toBe('');
+    });
+
+    it('none on the final move: only the outcome is played', () => {
+        expect(moveSoundSan({san: 'Qxf7#', game_over: true}, history)).toBeNull();
     });
 });

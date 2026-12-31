@@ -55,8 +55,8 @@ import {cloneChessInstance, otherColor, turnColor} from '../boardUtils';
 import {isOwnGamePosition, isResentOfferRefusal, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
-    drawStatusAfterMove, drawStatusAfterSnapshot, matchSnapshotStep,
-    missedGameResult, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
+    clockSyncClocks, drawStatusAfterMove, drawStatusAfterSnapshot, eventClocks, matchSnapshotStep,
+    missedGameResult, moveSoundSan, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
 import {controlFields} from '../../../config/timeControls';
@@ -592,8 +592,9 @@ export function useGameSocket({
 
     // The clocks an event carries (a move, the end, berserk), each side only when the event names it (step 68).
     const applyEventClocks = useCallback((data: Pick<SnapshotFields, 'white_time_ms' | 'black_time_ms'>) => {
-        if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
-        if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
+        const clocks = eventClocks(data);
+        if (clocks.white !== undefined) setWhiteTimeMs(clocks.white);
+        if (clocks.black !== undefined) setBlackTimeMs(clocks.black);
     }, [setWhiteTimeMs, setBlackTimeMs]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
@@ -610,13 +611,10 @@ export function useGameSocket({
 
         if (nextGame) {
             const newHistory = nextGame.history({verbose: true});
-            const lastSan = data.san || (newHistory.length > 0 ? newHistory[newHistory.length - 1].san : '');
             showLivePosition(nextGame, newHistory);
-            // On the final move only the outcome (victory/defeat/draw) is played: the sound of the
-            // move itself (for example, "check" on mate) would be a redundant duplicate before the fanfare.
-            if (!data.game_over) {
-                playAudio(resolveMoveSound(lastSan));
-            }
+            // Not on the final move: only the outcome is played then (gameSnapshot.moveSoundSan).
+            const soundSan = moveSoundSan(data, newHistory);
+            if (soundSan !== null) playAudio(resolveMoveSound(soundSan));
 
             // A move answers a draw offer with a refusal (the server withdraws it): the move of the one to whom
             // the offer was made. The offerer's own move does not cancel the offer.
@@ -691,9 +689,10 @@ export function useGameSocket({
         // server has, and the move's snapshot replaces them a moment later.
         const handleClockSync = (data: {game_id?: number; state_version?: number; white_time_ms?: number; black_time_ms?: number}) => {
             if (!isCurrentGameEvent(data) || gameOverResultRef.current) return;
-            if (Number(data.state_version) !== stateVersionRef.current) return;
-            setWhiteTimeMs(Number(data.white_time_ms));
-            setBlackTimeMs(Number(data.black_time_ms));
+            const clocks = clockSyncClocks(data, stateVersionRef.current);
+            if (!clocks) return;
+            setWhiteTimeMs(clocks.white);
+            setBlackTimeMs(clocks.black);
         };
 
         // The server sends connected on every (re)connection. On a drop it removes the player's challenge
