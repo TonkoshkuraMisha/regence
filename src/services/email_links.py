@@ -64,7 +64,8 @@ CLUB_CONSENT_RESEND_S = 2 * 60
 CLUB_CONSENT_LETTERS_PER_DAY = 5
 # The advisory-lock namespace (src/db/dialect.xact_lock) of one address's guardian letters (task 39.246): the resend
 # window and the daily allowance are counted under it, so a coach's double click or two requests at once send one letter
-# and never go past the allowance. Keyed by the address, as the allowance is counted.
+# and never go past the allowance. Keyed by the address, as the allowance is counted. Taken numbers:
+# moderation.REQUEST_LOCK_NAMESPACE (3993), account_state.ACCOUNT_LOCK_NAMESPACE (3994).
 GUARDIAN_LETTER_LOCK_NAMESPACE = 3995
 DAY_S = 24 * 60 * 60
 # The unique index of users.email (src/models/user.py: unique=True, index=True; created by migration 8af135d15cee as

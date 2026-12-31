@@ -480,6 +480,10 @@ async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: Club
             user = reloaded
     coach = await db.get(User, coach_id)
     email = await email_links.request_club_consent(db, user, club_id, club_name, coach.username if coach else "?")
+    # A sent letter committed the membership with its link; a letter that still waits (asked again within the resend
+    # window) issues none, so the membership is committed here - else a request made again after a withdrawal was rolled
+    # back with the session - and the address's lock ends with it (review of 39.246).
+    await db.commit()
     return {"pending_guardian": True, "club_id": club_id, "club": club_name, "email": email}
 
 

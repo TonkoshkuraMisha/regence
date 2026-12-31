@@ -10,9 +10,10 @@ import re
 import pytest
 
 from src.core.security import create_user_token
+from src.models.club import ClubMember
 from src.models.game import Game, GameStatus
 from src.models.user import User
-from src.services import club_table, mailer
+from src.services import club_table, email_links, mailer
 
 CLUBS = "/api/v1/clubs"
 PUBLIC = "/api/v1/public"
@@ -303,3 +304,20 @@ async def test_a_guardian_code_set_in_kid_mode_starts_a_new_period(client, db_se
     db_session.expire_all()
     member = await db_session.scalar(select(ClubMember).where(ClubMember.user_id == kid_id))
     assert member.table_consent_at is None
+
+
+async def test_the_guardians_are_asked_in_the_order_of_their_addresses_locks(client, db_session, club, letters,
+                                                                             token_user_1):
+    """
+    Review of 39.246: each letter holds its address's lock (email_links._guardian_letter) until the transaction commits,
+    so ask_consents asks in the order of the lock keys - not the members' order - and two requests never wait in a circle.
+    """
+    names = ["kid_a", "kid_b", "kid_c", "kid_d"]
+    for name in names:
+        kid = await _kid(db_session, name, f"{name}@example.org")
+        db_session.add(ClubMember(club_id=club["id"], user_id=kid.id))
+    await db_session.commit()
+    by_key = sorted((f"{name}@example.org" for name in names), key=email_links.address_lock_key)
+    assert by_key != sorted(by_key)                       # the keys' order is not the names' order, so this proves it
+    client.post(f"{CLUBS}/{club['id']}/table/consents", headers=_auth(token_user_1))
+    assert [to for to, _, _ in letters] == by_key
