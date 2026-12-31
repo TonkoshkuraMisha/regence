@@ -141,15 +141,25 @@ def test_offsite_copy_takes_wal_and_base_backups_but_not_partial_files():
     assert "BACKUP_ALERT_WEBHOOK_URL" in OFFSITE and "--post-data" in OFFSITE
 
 
-def test_the_offsite_copy_is_never_deleted_from_the_server_but_its_retention_is_checked():
+def test_the_offsite_copy_is_deleted_from_the_server_only_when_pruning_is_on():
     """
     Task 45.20 (F-8): the copy was never pruned. The storage's lifecycle rule deletes old files, so the server's key
-    needs no delete right; the script only lists and alerts when files outlive BACKUP_OFFSITE_KEEP_DAYS.
+    needs no delete right; the script lists and alerts when files outlive BACKUP_OFFSITE_KEEP_DAYS. A storage without a
+    lifecycle rule (Google Drive, owner decision of 31.12.2026) is pruned by the script - only with BACKUP_OFFSITE_PRUNE=1,
+    off by default, and only files older than BACKUP_OFFSITE_KEEP_DAYS. CI runs both modes (the production stack job).
     """
     commands = [line.strip() for line in OFFSITE.splitlines() if line.strip().startswith("rclone ")]
-    assert commands and all(line.split()[1] in {"copy", "lsf"} for line in commands), commands
+    assert commands and all(line.split()[1] in {"copy", "lsf", "delete", "rmdirs"} for line in commands), commands
+    prune = OFFSITE[OFFSITE.index("prune_old() {"):OFFSITE.index("check_retention() {")]
+    deletes = [line for line in commands if line.split()[1] == "delete"]
+    assert len(deletes) == 1 and deletes[0] in prune and '--min-age "${KEEP_DAYS}d"' in deletes[0]
+    # rmdirs removes only empty folders; `delete --rmdirs` failed on a folder that kept a newer file (checked in the image).
+    assert "delete --rmdirs" not in OFFSITE and 'rclone rmdirs --leave-root "$DEST"' in prune
+    assert prune.index('[ "$PRUNE" = "1" ] ||') < prune.index("rclone delete")
+    assert 'PRUNE="${BACKUP_OFFSITE_PRUNE:-0}"' in OFFSITE
+    assert _service("backup-offsite")["environment"]["BACKUP_OFFSITE_PRUNE"] == "${BACKUP_OFFSITE_PRUNE:-0}"
     assert "--min-age" in OFFSITE and "BACKUP_OFFSITE_KEEP_DAYS:-30" in OFFSITE
-    assert "BACKUP_OFFSITE_KEEP_DAYS" in DEPLOY
+    assert "BACKUP_OFFSITE_KEEP_DAYS" in DEPLOY and "BACKUP_OFFSITE_PRUNE=1" in DEPLOY
 
 
 def test_a_snapshot_without_players_fails_the_check():

@@ -522,6 +522,26 @@ Once a day the service lists the storage, and files older than `BACKUP_OFFSITE_K
 rule - the copy would grow forever) are an `ERROR` line and an alert (task 45.20). A storage account, the key and the
 lifecycle rule are on the owner.
 
+**Google Drive (production since 31.12.2026, owner decision):** the copy goes to the folder `REGENCE_DUMPS` at the root of
+the owner's Drive, encrypted on the server before it leaves (an rclone `crypt` remote over a `drive` remote; file names
+stay readable, contents do not; the crypt password is kept by the owner - without it the copy cannot be read). Drive has
+no lifecycle rules, so `BACKUP_OFFSITE_PRUNE=1` makes the service delete files older than `BACKUP_OFFSITE_KEEP_DAYS`
+once a day, right before the check (`offsite.sh prune`): the key holds the right to delete, the price of this storage.
+The `drive` remote uses the scope `drive.file` (only the files rclone creates). `.env.offsite`:
+
+    RCLONE_CONFIG_GDRIVE_TYPE=drive
+    RCLONE_CONFIG_GDRIVE_SCOPE=drive.file
+    RCLONE_CONFIG_GDRIVE_TOKEN={...}           # from `rclone authorize drive` on a machine with a browser
+    RCLONE_CONFIG_OFFSITE_TYPE=crypt
+    RCLONE_CONFIG_OFFSITE_REMOTE=gdrive:REGENCE_DUMPS
+    RCLONE_CONFIG_OFFSITE_FILENAME_ENCRYPTION=off
+    RCLONE_CONFIG_OFFSITE_DIRECTORY_NAME_ENCRYPTION=false
+    RCLONE_CONFIG_OFFSITE_PASSWORD=...         # `rclone obscure <password>`
+
+and in `.env`: `BACKUP_OFFSITE_PATH=offsite:`, `BACKUP_OFFSITE_PRUNE=1`. To read the copy on any device: rclone with the
+same two remotes (the token from a new `rclone authorize drive`, the same crypt password), then
+`rclone copy offsite: ./backups`.
+
     # a snapshot right now (for example, before an update with migrations)
     docker compose run --rm --no-deps backup once
 

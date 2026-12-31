@@ -446,6 +446,14 @@ jobs:
           $offsite check
           sudo touch -d '40 days ago' offsite-remote/regence_*.dump
           if $offsite check; then echo "the retention check missed a file older than the rule"; exit 1; fi
+          # Pruning (a storage without a lifecycle rule, Google Drive): off by default it deletes nothing; on, it deletes the
+          # old file and the check passes again.
+          $offsite prune
+          ls offsite-remote/regence_*.dump
+          offsite_prune="docker compose -f docker-compose.prod.yml --profile offsite run --rm --no-deps -e BACKUP_OFFSITE_PATH=/remote -e BACKUP_OFFSITE_PRUNE=1 -v $PWD/offsite-remote:/remote backup-offsite"
+          $offsite_prune prune
+          if ls offsite-remote/regence_*.dump 2>/dev/null; then echo "pruning left a file older than BACKUP_OFFSITE_KEEP_DAYS"; exit 1; fi
+          $offsite check
 
       # A running arena for the arena E2E scenario (frontend/e2e/social-arena.e2e.ts): the schedule may not put
       # an arena in place for the duration of the run, so we create a one-off one and pass its number to the scenario.
