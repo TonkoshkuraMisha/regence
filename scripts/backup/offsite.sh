@@ -19,9 +19,13 @@
 # A storage with no lifecycle rule (Google Drive - owner decision of 31.12.2026: the off-server copy goes to the owner's
 # Drive, encrypted by an rclone crypt remote) is pruned by this script instead, once a day before the check: with
 # BACKUP_OFFSITE_PRUNE=1, files older than BACKUP_OFFSITE_KEEP_DAYS are deleted (`rclone delete --min-age`, then
-# `rclone rmdirs` for the folders that emptied). The key then holds the right to delete, so a compromised server could
-# wipe its own copy - the price of a storage without lifecycle rules, accepted with that decision. Snapshots, base
-# backups and WAL age out together, as a base backup follows every snapshot.
+# `rclone rmdirs` for the folders that emptied). Only the copy's own files are touched (the filters of the copy), and
+# nothing is deleted unless the copy holds a snapshot and a base backup younger than FRESH_DAYS: a server clock that
+# jumped ahead, or backups that stopped, would otherwise make every file look old and empty the copy. The key then holds
+# the right to delete, so a compromised server could wipe its own copy - the price of a storage without lifecycle rules,
+# accepted with that decision. Snapshots, base backups and WAL age out at about the same time, as a base backup follows
+# every snapshot; the oldest kept base may lose its first WAL segments up to a day early (they are archived before its
+# tarball is finished), which leaves the newer bases whole.
 #
 # A failure is an "ERROR" line in the log and, when BACKUP_ALERT_WEBHOOK_URL is set, a POST with the text (as in
 # pg_backup.sh).
@@ -39,6 +43,8 @@ PRUNE="${BACKUP_OFFSITE_PRUNE:-0}"
 ALERT_URL="${BACKUP_ALERT_WEBHOOK_URL:-}"
 # A lifecycle rule runs about once a day, so a file may outlive KEEP_DAYS by a day or so before it counts as kept.
 SLACK_DAYS=2
+# Pruning needs a snapshot and a base backup in the copy younger than this many days (see the top).
+FRESH_DAYS=2
 # How often the loop checks the retention, seconds.
 CHECK_EVERY_S=86400
 
@@ -51,12 +57,23 @@ alert() {
         || log "WARNING: alert webhook is unreachable"
 }
 
-# rclone applies the first matching rule: the exclusions of half-written files come first.
-copy_once() {
-    rclone copy "$SRC" "$DEST" \
+# An rclone command over the copy's own files only: the snapshots, base backups and archived WAL. rclone applies the
+# first matching rule, so the exclusions of half-written files come first. Copy and prune share it, so prune can never
+# reach a file the copy did not put there (a mis-set BACKUP_OFFSITE_PATH pointing at a Drive root, say).
+rclone_backups() {
+    rclone "$@" \
         --filter '- *.partial/**' --filter '- *.tmp' \
-        --filter '+ regence_*.dump' --filter '+ base/base_*/**' --filter '+ wal/*' --filter '- *' \
-        || { alert "rclone copy failed"; return 1; }
+        --filter '+ regence_*.dump' --filter '+ base/base_*/**' --filter '+ wal/*' --filter '- *'
+}
+
+copy_once() {
+    rclone_backups copy "$SRC" "$DEST" || { alert "rclone copy failed"; return 1; }
+}
+
+# True when the copy holds a snapshot and a base backup younger than FRESH_DAYS.
+copy_is_fresh() {
+    fresh="$(rclone_backups lsf -R --files-only --max-age "${FRESH_DAYS}d" "$DEST")" || return 1
+    printf '%s\n' "$fresh" | grep -q '^regence_.*\.dump$' && printf '%s\n' "$fresh" | grep -q '^base/base_'
 }
 
 # The storage's lifecycle rule done here, for a storage without one (BACKUP_OFFSITE_PRUNE=1, see the top).
@@ -66,7 +83,11 @@ prune_old() {
         ''|*[!0-9]*) alert "BACKUP_OFFSITE_KEEP_DAYS is not a number of days ($KEEP_DAYS): nothing was pruned"; return 1 ;;
     esac
     [ "$KEEP_DAYS" -gt 0 ] || return 0
-    rclone delete --min-age "${KEEP_DAYS}d" "$DEST" \
+    copy_is_fresh || {
+        alert "no snapshot or base backup younger than $FRESH_DAYS days in $DEST (or it cannot be listed): nothing was pruned"
+        return 1
+    }
+    rclone_backups delete --min-age "${KEEP_DAYS}d" "$DEST" \
         || { alert "rclone delete failed: files older than $KEEP_DAYS days stay in $DEST"; return 1; }
     # The folders of deleted base backups, emptied above (delete with its rmdirs flag fails on a folder that keeps a newer file).
     rclone rmdirs --leave-root "$DEST" || { alert "rclone rmdirs failed: empty folders stay in $DEST"; return 1; }

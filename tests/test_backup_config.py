@@ -132,6 +132,7 @@ def test_offsite_copy_takes_wal_and_base_backups_but_not_partial_files():
     assert service["entrypoint"] == ["sh", "/usr/local/bin/offsite.sh"]
     assert "./scripts/backup/offsite.sh:/usr/local/bin/offsite.sh:ro" in service["volumes"]
     filters = re.findall(r"--filter '([^']+)'", OFFSITE)
+    assert OFFSITE.count("--filter '- *'") == 1  # one filter list, shared by copy and prune (rclone_backups)
     # rclone applies the first matching rule: the exclusions of half-written files must come first.
     assert filters[:2] == ["- *.partial/**", "- *.tmp"]
     assert {"+ regence_*.dump", "+ base/base_*/**", "+ wal/*"} <= set(filters)
@@ -148,11 +149,16 @@ def test_the_offsite_copy_is_deleted_from_the_server_only_when_pruning_is_on():
     lifecycle rule (Google Drive, owner decision of 31.12.2026) is pruned by the script - only with BACKUP_OFFSITE_PRUNE=1,
     off by default, and only files older than BACKUP_OFFSITE_KEEP_DAYS. CI runs both modes (the production stack job).
     """
-    commands = [line.strip() for line in OFFSITE.splitlines() if line.strip().startswith("rclone ")]
-    assert commands and all(line.split()[1] in {"copy", "lsf", "delete", "rmdirs"} for line in commands), commands
+    lines = [line.strip() for line in OFFSITE.splitlines()]
+    commands = [line for line in lines if line.startswith(("rclone ", "rclone_backups ")) and "()" not in line]
+    commands += [line[line.index("rclone"):] for line in lines if "$(rclone" in line]
+    assert commands and all(line.split()[1] in {"copy", "lsf", "delete", "rmdirs", '"$@"'} for line in commands), commands
     prune = OFFSITE[OFFSITE.index("prune_old() {"):OFFSITE.index("check_retention() {")]
     deletes = [line for line in commands if line.split()[1] == "delete"]
-    assert len(deletes) == 1 and deletes[0] in prune and '--min-age "${KEEP_DAYS}d"' in deletes[0]
+    # The delete goes through the copy's filters, and only after the copy proved fresh (a clock jump empties nothing).
+    assert len(deletes) == 1 and deletes[0].startswith("rclone_backups delete") and deletes[0] in prune
+    assert '--min-age "${KEEP_DAYS}d"' in deletes[0]
+    assert prune.index("copy_is_fresh ||") < prune.index("rclone_backups delete")
     # rmdirs removes only empty folders; `delete --rmdirs` failed on a folder that kept a newer file (checked in the image).
     assert "delete --rmdirs" not in OFFSITE and 'rclone rmdirs --leave-root "$DEST"' in prune
     assert prune.index('[ "$PRUNE" = "1" ] ||') < prune.index("rclone delete")

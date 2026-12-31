@@ -524,23 +524,39 @@ lifecycle rule are on the owner.
 
 **Google Drive (production since 31.12.2026, owner decision):** the copy goes to the folder `REGENCE_DUMPS` at the root of
 the owner's Drive, encrypted on the server before it leaves (an rclone `crypt` remote over a `drive` remote; file names
-stay readable, contents do not; the crypt password is kept by the owner - without it the copy cannot be read). Drive has
-no lifecycle rules, so `BACKUP_OFFSITE_PRUNE=1` makes the service delete files older than `BACKUP_OFFSITE_KEEP_DAYS`
-once a day, right before the check (`offsite.sh prune`): the key holds the right to delete, the price of this storage.
-The `drive` remote uses the scope `drive.file` (only the files rclone creates). `.env.offsite`:
+stay readable with a `.bin` ending, contents do not; the crypt password is kept by the owner - without it the copy
+cannot be read). Drive has no lifecycle rules, so `BACKUP_OFFSITE_PRUNE=1` makes the service delete the copy's files older
+than `BACKUP_OFFSITE_KEEP_DAYS` once a day, right before the check (`offsite.sh prune`), and only when the copy holds a
+snapshot and a base backup younger than 2 days. Set `BACKUP_OFFSITE_KEEP_DAYS` above `BACKUP_KEEP_DAYS` + 1 (local
+files live a day past their limit, and a file the copy deletes while the server still keeps it is sent again). The key
+holds the right to delete, the price of this storage. Deleted files go to Drive's trash for 30 days (an undo), so the
+copy takes up to twice its size on the account.
+
+Access is the scope `drive.file`: only the files rclone creates. Google's shared rclone sign-in is rate-limited, so the
+remote uses the owner's own OAuth client (Google Cloud project `regence-backup`, Drive API on, audience External and
+**published** - an app in testing loses its token after 7 days - client type Desktop app). The token is made on a machine
+with a browser, with the scope given explicitly (a plain `rclone authorize drive` asks for the whole Drive):
+
+    rclone config create gdrive drive scope=drive.file client_id=<id> client_secret=<secret> --config ./gdrive.conf
+
+Do not create `REGENCE_DUMPS` by hand: `drive.file` cannot see a folder rclone did not make, and rclone would make a
+second one next to it; the first copy creates it. `.env.offsite` (the token in single quotes, so Compose never reads a
+`$` in it; no comment on a value line):
 
     RCLONE_CONFIG_GDRIVE_TYPE=drive
     RCLONE_CONFIG_GDRIVE_SCOPE=drive.file
-    RCLONE_CONFIG_GDRIVE_TOKEN={...}           # from `rclone authorize drive` on a machine with a browser
+    RCLONE_CONFIG_GDRIVE_CLIENT_ID=<id>
+    RCLONE_CONFIG_GDRIVE_CLIENT_SECRET=<secret>
+    RCLONE_CONFIG_GDRIVE_TOKEN='{"access_token":...}'
     RCLONE_CONFIG_OFFSITE_TYPE=crypt
     RCLONE_CONFIG_OFFSITE_REMOTE=gdrive:REGENCE_DUMPS
     RCLONE_CONFIG_OFFSITE_FILENAME_ENCRYPTION=off
     RCLONE_CONFIG_OFFSITE_DIRECTORY_NAME_ENCRYPTION=false
-    RCLONE_CONFIG_OFFSITE_PASSWORD=...         # `rclone obscure <password>`
+    RCLONE_CONFIG_OFFSITE_PASSWORD=<the output of rclone obscure>
 
-and in `.env`: `BACKUP_OFFSITE_PATH=offsite:`, `BACKUP_OFFSITE_PRUNE=1`. To read the copy on any device: rclone with the
-same two remotes (the token from a new `rclone authorize drive`, the same crypt password), then
-`rclone copy offsite: ./backups`.
+and in `.env`: `BACKUP_OFFSITE_PATH=offsite:`, `BACKUP_OFFSITE_PRUNE=1`, `BACKUP_OFFSITE_KEEP_DAYS=16`. To read the copy on
+any device: rclone with the same two remotes (a token from `rclone config create` as above, the same crypt password),
+then `rclone copy offsite: ./backups`.
 
     # a snapshot right now (for example, before an update with migrations)
     docker compose run --rm --no-deps backup once
