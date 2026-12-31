@@ -18,6 +18,10 @@ block between them (contact_rules.blocked_among, as the arena chat). The list of
 arena's is not.
 Club materials (/study/materials): the rules and limits are src/services/study_materials.py (task 39.240: at most
 MAX_MATERIALS per owner, a delete route frees a place).
+No pool connection across Redis (task 39.244, as the arena chat in 39.236): the room lives in Redis, where a write is a
+WATCH/MULTI loop that can retry and sleep. Every room route ends its read transaction (end_reads) before it calls
+study_room, and the block check ends it again before the room goes on; the reads after the room (_shown) open a short
+new one. A class answering at once would otherwise hold a pool connection for each student while Redis is slow.
 """
 
 from typing import Annotated, Any
@@ -32,7 +36,7 @@ from src.api.route_params import BodyInt, RowId
 from src.core.errors import ApiError, DomainError
 from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.study import StudyMaterial
 from src.models.user import User
 from src.services import civility, contact_rules, kid_mode, moderation
@@ -91,12 +95,14 @@ async def _refuse_blocked(db: AsyncSession, user: User, host_id: int) -> None:
     if host_id == user.id:
         return
     refusal = await contact_rules.block_refusal(db, user.id, host_id, "study_room_not_found")
+    await end_reads(db)                              # the room goes on to Redis next (task 39.244)
     if refusal is not None:
         raise DomainError(refusal)
 
 
 async def _admit(db: AsyncSession, user: User, code: str) -> None:
     """_refuse_blocked before a participant writes (a chat line, an answer); the poll runs it on the room it loads."""
+    await end_reads(db)                              # the signed-in user's read, before Redis (task 39.244)
     await _refuse_blocked(db, user, await room.host_of(code))
 
 
@@ -142,6 +148,7 @@ class MaterialIn(BaseModel):
 
 @router.post("", response_model=None, status_code=status.HTTP_201_CREATED)
 async def create_room(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    await end_reads(db)
     return await _shown(db, user, await room.create(user.id, user.username))
 
 
@@ -187,6 +194,7 @@ async def poll_room(code: str, response: Response, since: int = Query(0, ge=0, l
                     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject | None:
     """The room state; version unchanged - 204 without a body (participants poll once a second)."""
     try:
+        await end_reads(db)
         data = await room.poll(code, user.id, user.username, since,
                                admit=lambda host_id: _refuse_blocked(db, user, host_id))
     except DomainError as exc:
@@ -201,6 +209,7 @@ async def poll_room(code: str, response: Response, since: int = Query(0, ge=0, l
 async def set_board(code: str, payload: BoardIn, user: User = Depends(get_current_user),
                     db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
+        await end_reads(db)
         return await _shown(db, user, await room.set_board(code, user.id, payload.model_dump()))
     except DomainError as exc:
         raise _http(exc) from None
@@ -231,6 +240,7 @@ async def ask(code: str, payload: QuestionIn, user: User = Depends(get_current_u
             # A child writes no text others read (task 39.62, like the room chat): a move question without a prompt only.
             kid_mode.ensure_not_kid(user, "chat_kid_mode")
         civility.refuse_offensive(payload.prompt, *payload.options)
+        await end_reads(db)
         return await _shown(db, user, await room.ask(code, user.id, payload.model_dump()))
     except DomainError as exc:
         raise _http(exc) from None
@@ -249,6 +259,7 @@ async def answer(code: str, payload: AnswerIn, user: User = Depends(get_current_
 @router.post("/{code}/reveal", response_model=None)
 async def reveal(code: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
+        await end_reads(db)
         return await _shown(db, user, await room.reveal(code, user.id))
     except DomainError as exc:
         raise _http(exc) from None
