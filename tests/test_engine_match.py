@@ -319,6 +319,66 @@ async def test_the_games_the_review_never_reached_are_counted_not_lost(db_sessio
 
 
 @pytest.mark.asyncio
+async def test_the_games_to_review_again_are_the_counted_ones_newest_first(db_session):
+    """Step 4: the re-review run reads the same games count_unreviewed counts, newest first, up to its limit."""
+    games = []
+    for days, name in ((3, "older"), (1, "newer"), (2, "middle")):
+        game, _, _, _ = await _game(db_session, name=name)
+        game.finished_at = SWEEP_NOW - timedelta(days=days)
+        games.append(game)
+    reviewed, report, _, _ = await _game(db_session, name="seen")
+    await _stored(db_session, reviewed, report)
+    older, newer, middle = (game.id for game in games)
+
+    assert await engine_match.unreviewed_ids(db_session, now=SWEEP_NOW) == [newer, middle, older]
+    assert await engine_match.unreviewed_ids(db_session, now=SWEEP_NOW, limit=2) == [newer, middle]
+    assert await engine_match.count_unreviewed(db_session, now=SWEEP_NOW) == 3
+    # A game inside REREVIEW_GRACE is counted, but its own task may still come back from a lost worker: not re-sent.
+    recent, _, _, _ = await _game(db_session, name="recent")
+    recent.finished_at = SWEEP_NOW - engine_match.REREVIEW_GRACE / 2
+    await db_session.commit()
+    assert await engine_match.count_unreviewed(db_session, now=SWEEP_NOW) == 4
+    assert await engine_match.unreviewed_ids(db_session, now=SWEEP_NOW) == [newer, middle, older]
+
+
+def test_a_run_reads_more_games_than_can_carry_a_mark():
+    """Marked games (sent in the last REREVIEW_SPACING) must not fill the read and hide the ones still to send."""
+    runs_per_spacing = engine_match.REREVIEW_SPACING // timedelta(hours=1)
+    assert engine_match.REREVIEW_BATCH * runs_per_spacing < engine_match.REREVIEW_SCAN
+
+
+def test_the_rereview_run_is_scheduled_hourly_on_the_analysis_queue():
+    from src.worker.celery_app import celery_app
+
+    entry = celery_app.conf.beat_schedule["rereview-unreviewed-games"]
+    assert entry["task"] == "rereview_unreviewed_games"
+    assert entry["schedule"].minute == {53} and len(entry["schedule"].hour) == 24
+    assert celery_app.conf.task_routes["rereview_unreviewed_games"] == {"queue": "analysis"}
+
+
+def test_a_lost_workers_review_comes_back_before_a_rereview_is_sent():
+    """A worker lost mid-review hands its message back within the visibility timeout: no second review meanwhile."""
+    from src.worker.celery_app import BROKER_VISIBILITY_TIMEOUT_S
+
+    assert engine_match.REREVIEW_GRACE.total_seconds() > BROKER_VISIBILITY_TIMEOUT_S
+
+
+@pytest.mark.parametrize(("length", "fuse", "room"), [
+    (None, 50, 0),                                   # Redis cannot say
+    (None, 0, 0),
+    (0, 0, engine_match.REREVIEW_BATCH),             # the fuse off: no review runs lighter
+    (0, 50, engine_match.REREVIEW_BATCH),
+    (20, 50, 5),                                     # the queue after the batch stays at half the fuse
+    (25, 50, 0),
+    (49, 50, 0),                                     # just under the fuse: the batch would turn it on
+])
+def test_the_rereview_batch_never_turns_the_fuse_on(length, fuse, room):
+    assert engine_match.rereview_room(length, fuse) == room
+
+
+
+
+@pytest.mark.asyncio
 async def test_the_unreviewed_gauge_is_refreshed_and_a_failed_count_keeps_the_last_value(monkeypatch):
     from prometheus_client import REGISTRY
 
