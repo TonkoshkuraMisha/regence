@@ -704,7 +704,9 @@ For each section: what it does → files → where the data comes from → how i
   days.
 - **Defence** (`defense_drills.py`), **generator exercises** (`drill_generator.py`, `generated_drills.py` — positions
   are built from a seed and verified by exhaustive search), **mating patterns** (`mate_course.py`, `mate_patterns.py`;
-  the course overview gives each pattern's card the mate of its first demonstration, task 48.31),
+  the course overview gives each pattern's card the mate of its first demonstration, task 48.31), **puzzle books**
+  (`puzzle_books.py`, task 48.45: the 13 books of `data/puzzles/books.csv.gz` in book order with the player's progress,
+  unrated; client `components/puzzles/PuzzleBooks.tsx`),
   **"Guess the master's move"** (`guess.py`, position selection — `guess_selection.py`), **miniatures** and
   **"Recognise the structure"**.
 - **"Plan in this position"** (trainer `position_plan`, 27.9): a prepared set `frontend/src/content/positionPlans.json`

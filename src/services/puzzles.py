@@ -97,7 +97,7 @@ class PuzzleSession:
     run: str | None = None  # timed-mode run: a puzzle without a rating
     training: str | None = None  # training by theme: its code (theme progress is updated by the outcome)
     stage: int | None = None
-    course: str | None = None  # course of mating patterns (14.6): a puzzle without a rating
+    course: str | None = None  # mate course pattern (14.6) or puzzle book "book:<code>" (48.45): a puzzle without a rating
 
 
 @dataclass(frozen=True)
