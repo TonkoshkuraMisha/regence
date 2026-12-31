@@ -20,7 +20,6 @@ Club materials (/study/materials): the rules and limits are src/services/study_m
 MAX_MATERIALS per owner, a delete route frees a place).
 """
 
-import json
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -155,7 +154,7 @@ async def my_materials(db: AsyncSession = Depends(get_db), user: User = Depends(
 async def save_material(payload: MaterialIn, db: AsyncSession = Depends(get_db),
                         user: User = Depends(get_current_user)) -> JsonObject:
     """A session as a lesson in the school format (task 14.1) - the material of the host's club."""
-    if not materials.lesson_fits(payload.lesson, len(json.dumps(payload.lesson))):
+    if not materials.lesson_fits(payload.lesson):
         raise ApiError(400, "study_bad_material", max=materials.MAX_STEPS)
     try:
         material = await materials.save(db, user.id, payload.title, payload.lesson)

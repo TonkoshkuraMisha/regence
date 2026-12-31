@@ -21,7 +21,7 @@ import {getToken} from '../../services/authToken';
 import {MessageReportButton} from '../social/Civility';
 import {playerLabel} from '../PlayerNameLink';
 import {downloadText} from '../../services/pgnExport';
-import {studyApi} from '../../services/study';
+import {isMaterialGone, studyApi} from '../../services/study';
 import {useKidMode} from '../../services/kidMode';
 import type {ArrowColor, StudyBoard, StudyRoom} from '../../services/study';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -92,9 +92,15 @@ export function StudyLobby() {
             setMaxMaterials(r?.max ?? 0);
         }).catch(showFailure('common.networkError'));
     }, []);
-    const remove = (id: number) => studyApi.deleteMaterial(id)
-        .then(() => setMaterials((list) => list.filter((m) => m.id !== id)))
-        .catch((err) => setError(errorMessage(err, 'common.networkError')));
+    const [deleting, setDeleting] = useState<number | null>(null);
+    const drop = (id: number) => setMaterials((list) => list.filter((m) => m.id !== id));
+    // A material already gone (a second click, another tab) is what the player asked for: it leaves the list quietly.
+    const remove = (id: number) => {
+        setDeleting(id);
+        return studyApi.deleteMaterial(id).then(() => drop(id))
+            .catch((err) => (isMaterialGone(err) ? drop(id) : setError(errorMessage(err, 'common.networkError'))))
+            .finally(() => setDeleting(null));
+    };
     if (!getToken()) return <div className="w-full max-w-md mx-auto p-4"><GuestNotice text="study.loginRequired"/></div>;
     const create = () => studyApi.create().then((room) => navigate(`/study/${room.code}`))
         .catch((err) => setError(errorMessage(err, 'common.networkError')));
@@ -132,6 +138,7 @@ export function StudyLobby() {
                         <li key={m.id}>
                             {m.title}{' '}
                             <button type="button" onClick={() => void remove(m.id)} data-testid="study-material-delete"
+                                    disabled={deleting === m.id}
                                     aria-label={t('study.deleteMaterial', {title: m.title})}
                                     title={t('study.deleteMaterial', {title: m.title})}
                                     className="align-middle text-boxwood/85 hover:text-rose-300">
