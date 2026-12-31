@@ -23,7 +23,7 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import ColumnElement, case, delete, func, not_, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, delete, func, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -190,13 +190,25 @@ def _from_hidden_kid(me_id: int) -> ColumnElement[bool]:
     return select(User.id).where(User.id == DirectMessage.sender_id, not_(kid_mode.visible_clause(me_id))).exists()
 
 
+def _from_closed_account() -> ColumnElement[bool]:
+    """
+    A message whose sender's account is closed or waits for deletion (account_state.open_account): its conversation is
+    not listed and cannot be opened, so it cannot be read either (task 39.243: the badge kept counting it through the
+    whole grace period). Correlated on the sender's primary key, as _from_hidden_kid.
+    """
+    return select(User.id).where(User.id == DirectMessage.sender_id, not_(and_(*account_state.open_account()))).exists()
+
+
 async def unread_total(db: AsyncSession, me_id: int) -> int:
-    """The number of a player's unread messages; held-back messages and messages from hidden conversations do not count."""
+    """
+    The number of a player's unread messages. Not counted, as the list does not show them: held-back messages, hidden
+    conversations, a child the viewer may not see, a sender whose account is closed.
+    """
     hidden = select(HiddenConversation.other_id).where(HiddenConversation.user_id == me_id,
                                                        HiddenConversation.up_to_id >= DirectMessage.id,
                                                        HiddenConversation.other_id == DirectMessage.sender_id)
     return await db.scalar(select(func.count()).select_from(DirectMessage).where(
-        *_unread_for(me_id), ~hidden.exists(), not_(_from_hidden_kid(me_id)))) or 0
+        *_unread_for(me_id), ~hidden.exists(), not_(_from_hidden_kid(me_id)), not_(_from_closed_account()))) or 0
 
 
 async def conversations(db: AsyncSession, me: User) -> list[JsonObject]:
