@@ -1,6 +1,8 @@
 # --- FILE: tests/test_study_room.py ---
 """Joint analysis (task 17.3): the host's board, version polling, chat, a question with answers, club materials."""
 
+from src.services import study_materials
+
 API = "/api/v1/study"
 AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
 
@@ -72,6 +74,28 @@ def test_materials(client, token_user_1, token_user_2):
     assert client.get(f"{API}/materials/{saved.json()['id']}", headers=auth(token_user_2)).status_code == 404
     empty = client.post(f"{API}/materials", json={"title": "x", "lesson": {"steps": []}}, headers=auth(token_user_1))
     assert empty.json()["detail"]["code"] == "study_bad_material"
+
+
+def test_materials_are_capped_and_a_delete_frees_a_place(client, monkeypatch, token_user_1, token_user_2):
+    """Task 39.240: an owner keeps at most MAX_MATERIALS; a save past it is 409, the owner's delete frees a place."""
+    monkeypatch.setattr(study_materials, "MAX_MATERIALS", 2)
+    lesson = {"steps": [{"type": "text", "fen": AFTER_E4, "text": {"en": "a", "uk": "a"}}]}
+    ids = [client.post(f"{API}/materials", json={"title": f"L{i}", "lesson": lesson}, headers=auth(token_user_1))
+           .json()["id"] for i in range(2)]
+    full = client.post(f"{API}/materials", json={"title": "L2", "lesson": lesson}, headers=auth(token_user_1))
+    assert full.status_code == 409
+    assert full.json()["detail"] == {"code": "study_materials_full", "message": full.json()["detail"]["message"],
+                                     "params": {"max": 2}}
+    listed = client.get(f"{API}/materials", headers=auth(token_user_1)).json()
+    assert [m["title"] for m in listed["materials"]] == ["L1", "L0"] and listed["max"] == 2
+    assert set(listed["materials"][0]) == {"id", "title", "created_at"}            # never the lesson's JSON
+    assert client.delete(f"{API}/materials/{ids[0]}", headers=auth(token_user_2)).status_code == 404  # not theirs
+    assert client.delete(f"{API}/materials/{ids[0]}", headers=auth(token_user_1)).status_code == 204
+    assert client.delete(f"{API}/materials/{ids[0]}", headers=auth(token_user_1)).status_code == 404  # already gone
+    again = client.post(f"{API}/materials", json={"title": "L2", "lesson": lesson}, headers=auth(token_user_1))
+    assert again.status_code == 201
+    assert client.post(f"{API}/materials", json={"title": "L3", "lesson": lesson},
+                       headers=auth(token_user_2)).status_code == 201       # the cap is per owner
 
 
 async def test_a_child_gets_no_chat_in_any_answer(client, db_session, test_user_2, token_user_1, token_user_2):

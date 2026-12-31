@@ -80,7 +80,9 @@ export const studyApi = {
     /** Reveal the correct answer to the current question to all participants. */
     reveal: (code: string) => call<StudyRoom>(`/${code}/reveal`, {method: 'POST'}) as Promise<StudyRoom>,
     /** The player's club materials: sessions saved as lessons in the school format (content/lessons/format.ts). */
-    materials: () => call<{ materials: { id: number; title: string; created_at: string }[] }>('/materials'),
+    materials: () => call<{ materials: { id: number; title: string; created_at: string }[]; max: number }>('/materials'),
+    /** Deletes the player's own material: an owner keeps at most `max` of them (task 39.240). */
+    deleteMaterial: (id: number) => call<null>(`/materials/${id}`, {method: 'DELETE'}),
     saveMaterial: (title: string, lesson: unknown) =>
         call<{ id: number; title: string }>('/materials', json('POST', {title, lesson})) as Promise<{ id: number; title: string }>,
 };
