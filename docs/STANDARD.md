@@ -1449,6 +1449,12 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 31.12.2026 - Never pipe a test run under `timeout` into a filter: the pipe's status is the filter's, so a run the
+  timeout cut (exit 124, no summary line) reads as a clean exit 0 with empty filtered output. On 31.12 half of merge
+  train 277's local suite was cut at 580 s while other tests ran beside it, and the empty `grep` output came back with
+  "exit 0". Write the output to a log and print the code (`> run.log 2>&1; echo "exit $?"; tail -3 run.log`), and run
+  the two halves alone. Guard: none - the check lives in the agent's harness, not the repository: the FORGE
+  `guard-bash.py` hook blocks `timeout N ... pytest ... |` (31.12.2026).
 - 31.12.2026 - Never cut a linter's or type checker's output with `head`: every line it prints is a finding. On 30.12
   `ruff check . --quiet | head -5` showed one error and hid a SIM300 below it, and merge train 275 failed on the lint
   job, a 35-minute rerun. Run the check whole (`ruff check . --quiet` prints only errors) or keep the summary with
