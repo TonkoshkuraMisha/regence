@@ -69,6 +69,23 @@ describe('entering a joint review', () => {
         expect(await screen.findByTestId('in-room')).toBeInTheDocument();
     });
 
+    it('shows how many materials are kept of the cap and deletes one (task 39.240)', async () => {
+        const fetchMock = stub(null, (url, init) => {
+            if (url.endsWith('/materials')) {
+                return {materials: [{id: 1, title: 'Sicilian review', created_at: 'x'}, {id: 2, title: 'Endgames', created_at: 'x'}], max: 100};
+            }
+            if (init?.method === 'DELETE') return null;
+            return undefined;
+        });
+        openLobby();
+        expect(await screen.findByTestId('study-materials-count')).toHaveTextContent('2 of 100');
+        await act(async () => fireEvent.click(screen.getByRole('button', {name: 'Delete “Sicilian review”'})));
+        await waitFor(() => expect(screen.queryByText('Sicilian review')).toBeNull());
+        expect(calls(fetchMock, 'DELETE', '/materials/1')).toHaveLength(1);
+        expect(screen.getByText('Endgames')).toBeInTheDocument();
+        expect(screen.getByTestId('study-materials-count')).toHaveTextContent('1 of 100');
+    });
+
     it('entering a code opens the room; an empty code is ignored', async () => {
         stub({materials: []});
         openLobby();
