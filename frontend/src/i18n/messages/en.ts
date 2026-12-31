@@ -1940,6 +1940,7 @@ export const en = {
         club_assignment_invalid: 'A homework has 1 to {max} exercises from the site’s list',
         club_assignment_not_found: 'There is no such homework',
         club_due_past: 'The due date must be in the future',
+        club_assignments_daily: 'A club gets at most {max} homeworks a day',
         spectate_unavailable: 'The game is already over or was not found',
         session_store_unavailable: 'Sign-in is briefly unavailable, please try again in a moment',
         spectators_full: 'This game has as many spectators as it can take - try again a little later',
