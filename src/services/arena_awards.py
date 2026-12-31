@@ -114,7 +114,8 @@ async def revise_for_player(db: AsyncSession, user_id: int) -> int:
     the mark. A podium award_finished is writing right now is not visible yet, so the awards are read again under the
     lock - an arena awarded meanwhile is rewritten, one not awarded yet is held until this decision commits and then
     awarded from the table with the mark in it. The lock is held for the decision's short transaction; a join or a Swiss
-    round opening in a running arena of this player waits for it, games do not (they lock no arena row).
+    round opening in a running arena of this player waits for it, and so does a lobby game's start (it takes its arena
+    row FOR SHARE, task 39.239; its ArenaGame insert waited on the lock before that too); a finish takes no arena row.
     """
     now = datetime.now(UTC)
     arena_ids = (await db.execute(select(ArenaPlayer.arena_id).join(Arena, Arena.id == ArenaPlayer.arena_id).where(

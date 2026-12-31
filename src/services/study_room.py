@@ -24,7 +24,7 @@ import random
 import re
 import secrets
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 
 import chess
 from redis.exceptions import WatchError
@@ -152,8 +152,23 @@ def _host(room: JsonObject, user_id: int) -> None:
         raise DomainError("study_host_only")
 
 
+# The squares and the pieces a board names (a ghost's piece: colour and kind, "wK").
+_SQUARES = frozenset(chess.SQUARE_NAMES)
+_PIECES = frozenset(c + p for c in "wb" for p in "KQRBNP")
+
+
+def _one_of(value: object, allowed: Collection[str]) -> bool:
+    """Whether a value the client sent is one of the allowed strings. A list or a dict is not, and is never hashed (task
+    39.241: `[] in a_set` raised TypeError - a 500 to anyone with the room code)."""
+    return isinstance(value, str) and value in allowed
+
+
 def _clean_board(state: JsonObject) -> JsonObject:
-    """Validated board position: FEN (possible by the rules), arrows, highlights, ghost."""
+    """
+    Validated board position: FEN (possible by the rules), arrows, highlights, ghost. Every part is rebuilt from the
+    fields it may have (task 39.241): a ghost used to be stored as the client sent it - any extra keys, up to the request
+    size, went into Redis and to every participant at each version.
+    """
     fen = str(state.get("fen", ""))
     try:
         board = chess.Board(fen)
@@ -161,17 +176,16 @@ def _clean_board(state: JsonObject) -> JsonObject:
         raise DomainError("study_bad_position") from None
     if not board.is_valid():
         raise DomainError("study_bad_position")
-    square = set(chess.SQUARE_NAMES)
-    arrows = [{"from": a["from"], "to": a["to"], "color": a.get("color") if a.get("color") in COLORS else "green"}
+    arrows = [{"from": a["from"], "to": a["to"], "color": a["color"] if _one_of(a.get("color"), COLORS) else "green"}
               for a in (state.get("arrows") or [])[:MAX_ARROWS]
-              if isinstance(a, dict) and a.get("from") in square and a.get("to") in square]
-    highlights = [{"square": h["square"], "tone": h.get("tone") if h.get("tone") in TONES else "light"}
+              if isinstance(a, dict) and _one_of(a.get("from"), _SQUARES) and _one_of(a.get("to"), _SQUARES)]
+    highlights = [{"square": h["square"], "tone": h["tone"] if _one_of(h.get("tone"), TONES) else "light"}
                   for h in (state.get("highlights") or [])[:MAX_HIGHLIGHTS]
-                  if isinstance(h, dict) and h.get("square") in square]
-    ghost = state.get("ghost")
-    if not (isinstance(ghost, dict) and ghost.get("square") in square and str(ghost.get("piece", ""))[:2] in
-            {c + p for c in "wb" for p in "KQRBNP"}):
-        ghost = None
+                  if isinstance(h, dict) and _one_of(h.get("square"), _SQUARES)]
+    sent = state.get("ghost")
+    ghost = ({"square": sent["square"], "piece": sent["piece"]}
+             if isinstance(sent, dict) and _one_of(sent.get("square"), _SQUARES) and _one_of(sent.get("piece"), _PIECES)
+             else None)
     return {"fen": board.fen(), "last_move": str(state.get("last_move") or "")[:5] or None,
             "arrows": arrows, "highlights": highlights, "ghost": ghost}
 

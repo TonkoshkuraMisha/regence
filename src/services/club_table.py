@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core import constant_time
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
+from src.db.session import end_reads
 from src.models.club import Club, ClubMember
 from src.models.game import Game
 from src.models.game_outcome import GameResult
@@ -121,6 +122,9 @@ async def ask_consents(db: AsyncSession, coach: User, club_id: int) -> JsonObjec
     club = await clubs.coached_club(db, club_id, coach)
     club_name = club.name
     waiting = [user for user, member in await _members(db, club.id) if user.kid_mode and member.table_consent_at is None]
+    # In the order of the addresses' lock keys: a letter holds its address's lock (email_links._guardian_letter) until the
+    # transaction commits, so two requests that ask for several addresses take them in one order (task 39.246).
+    waiting.sort(key=lambda child: (email_links.address_lock_key(child.email) if child.email else -2**31 - 1, child.id))
     counts = {"asked": 0, "pending": 0, "no_email": 0, "undeliverable": 0, "limited": 0}
     for child in waiting:
         if not child.email:
@@ -136,6 +140,8 @@ async def ask_consents(db: AsyncSession, coach: User, club_id: int) -> JsonObjec
                 counts["undeliverable"] += 1
             else:
                 counts["limited"] += 1
+    # A pending or held letter issues no link, so its address's lock would wait for the session's end (review of 39.246).
+    await end_reads(db)
     return counts
 
 

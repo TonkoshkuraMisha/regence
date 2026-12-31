@@ -24,7 +24,8 @@ from src.db.dialect import xact_lock, xact_lock_shared
 from src.models.user import User
 
 # The advisory-lock namespace (src/db/dialect.py) of an account's open-or-closing state: a start shares it, the closing
-# takes it alone (task 39.218). Other namespaces: moderation.REQUEST_LOCK_NAMESPACE (3993).
+# takes it alone (task 39.218). Other namespaces: moderation.REQUEST_LOCK_NAMESPACE (3993),
+# email_links.GUARDIAN_LETTER_LOCK_NAMESPACE (3995).
 ACCOUNT_LOCK_NAMESPACE = 3994
 
 
