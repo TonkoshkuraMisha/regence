@@ -1985,6 +1985,7 @@ export const uk: Messages = {
         club_assignment_invalid: 'У завданні від 1 до {max} вправ зі списку сайту',
         club_assignment_not_found: 'Такого завдання немає',
         club_due_past: 'Строк має бути в майбутньому',
+        club_assignments_daily: 'Клуб отримує не більше {max} домашніх завдань на день',
         spectate_unavailable: 'Партію вже закінчено або не знайдено',
         session_store_unavailable: 'Вхід на мить недоступний, спробуйте ще раз за кілька секунд',
         spectators_full: 'У цієї партії вже стільки глядачів, скільки вона може прийняти - спробуйте трохи згодом',
