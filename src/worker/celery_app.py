@@ -208,6 +208,7 @@ celery_app.conf.update(
         "index_missed_positions": {"queue": ANALYSIS_QUEUE},
         "evaluate_missed_telemetry": {"queue": ANALYSIS_QUEUE},
         "evaluate_missed_engine_match": {"queue": ANALYSIS_QUEUE},
+        "rereview_unreviewed_games": {"queue": ANALYSIS_QUEUE},
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
         "arena_rounds": {"queue": NOTIFY_QUEUE},
@@ -249,6 +250,9 @@ celery_app.conf.update(
         "evaluate-missed-telemetry": {"task": "evaluate_missed_telemetry", "schedule": crontab(minute=29)},
         # Reviewed games whose engine match was never written (task 58.1): every hour, at minute 37 - not with the others.
         "evaluate-missed-engine-match": {"task": "evaluate_missed_engine_match", "schedule": crontab(minute=37)},
+        # Rated games the review never reached, sent for it again (task 58.1, step 4): every hour, at minute 53 - not
+        # with the others.
+        "rereview-unreviewed-games": {"task": "rereview_unreviewed_games", "schedule": crontab(minute=53)},
         # Arena awards (task 33.5): every 5 minutes - winners get their places soon after the results are final.
         "arena-awards": {"task": "arena_awards", "schedule": crontab(minute="*/5")},
         # Correspondence deadlines (task 17.2): every 10 minutes - a missed day ends the game soon after it passes.

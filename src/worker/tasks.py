@@ -10,6 +10,7 @@ Celery background tasks.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
   review_cheater_flags, index_missed_positions, evaluate_missed_telemetry, evaluate_missed_engine_match,
+  rereview_unreviewed_games (the review again for games it never reached, task 58.1),
   review_win_trading (src/services/rating_abuse.py, task 41.6),
   purge_old_records - scheduled (the schedule is
   src/worker/celery_app.py).
@@ -23,8 +24,9 @@ opens fresh ones (cold audit 10.12, task 39.61 - the second task of a worker pro
 "Event loop is closed", and a Swiss round could be committed without its games going live).
 Tasks with an engine need a free Stockfish process from the pool: if the pool is busy,
 the review and the tournament game are postponed by ENGINE_BUSY_RETRY_S seconds and retried - at most five times
-(max_retries), after which the task is dropped (the review can then be requested from the game page, and the tournament game
-will be queued again by opening the tournament page). Self-play with a busy pool simply skips the run.
+(max_retries), after which the task is dropped (the review can then be requested from the game page - a rated game
+between two people is also sent again by rereview_unreviewed_games - and the tournament game will be queued again by
+opening the tournament page). Self-play with a busy pool simply skips the run.
 Tasks are queued by src/services/task_dispatch.py.
 """
 
@@ -176,19 +178,28 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
         await engine.dispose()
 
 
+def analysis_queue_length() -> int | None:
+    """
+    How many tasks wait in the analysis queue; None when Redis cannot say. Read by a short synchronous Redis call (the
+    task has no event loop yet) on the shared client settings, closed after the call (task 39.98: it was a new client per
+    task, never closed).
+    """
+    try:
+        with create_sync_redis_client() as client:
+            return int(client.llen(ANALYSIS_QUEUE))
+    except redis.RedisError:
+        return None
+
+
 def analysis_queue_is_long() -> bool:
     """
     The fuse (task 41.13): more than ENGINE_FUSE_QUEUE reviews wait in the analysis queue, so this one runs lighter and
-    the queue drains. Read by a short synchronous Redis call (the task has no event loop yet) on the shared client
-    settings, closed after the call (task 39.98: it was a new client per task, never closed); unknown - not long.
+    the queue drains; unknown - not long.
     """
     if settings.ENGINE_FUSE_QUEUE <= 0:
         return False
-    try:
-        with create_sync_redis_client() as client:
-            return int(client.llen(ANALYSIS_QUEUE)) > settings.ENGINE_FUSE_QUEUE
-    except redis.RedisError:
-        return False
+    length = analysis_queue_length()
+    return length is not None and length > settings.ENGINE_FUSE_QUEUE
 
 
 # TASK_SELF: the bound task's self is annotated as a string - celery's Task is generic only in its stubs, Task[...]
@@ -198,15 +209,21 @@ def analysis_queue_is_long() -> bool:
 # subscribes to the reply - with Redis unavailable that is ~64 s of reconnections, after which
 # the backend breaks until the process restarts ("The Celery application must be restarted").
 @celery_app.task(name="analyze_game", bind=True, max_retries=5, ignore_result=True)
-def analyze_game_task(self: "Task[Any, Any]", game_id: int) -> JsonObject:  # noqa: UP037 - see TASK_SELF
+def analyze_game_task(self: "Task[Any, Any]", game_id: int, rereview: bool = False) -> JsonObject:  # noqa: UP037 - see TASK_SELF
     """
     The Celery task "analyze_game": the background review of a finished game (with a human or with a bot). It is queued by
-    game_state.finish_game and POST /bots/save-game via src/services/task_dispatch.py. Engine time goes into the metric
-    regence_engine_seconds_total with the label analysis. Any other failure is only written to the log: the review
-    is optional, it can be requested from the game page.
+    game_state.finish_game and POST /bots/save-game via src/services/task_dispatch.py, and with rereview by
+    rereview_unreviewed_games (task 58.1). Engine time goes into the metric regence_engine_seconds_total with the label
+    analysis. Any other failure is only written to the log: the review is optional, it can be requested from the game page.
+    A re-review that starts while the fuse is on does no work: run lighter it would store a review that never signals and
+    that takes the game out of the engine match sweeps for good; its mark brings it back later.
     """
+    light = analysis_queue_is_long()
+    if rereview and light:
+        logger.info("The re-review of game %s waits: the analysis queue is long", game_id)
+        return {"game_id": game_id, "status": "deferred"}
     try:
-        with engine_work("analysis"), light_analysis(analysis_queue_is_long()):
+        with engine_work("analysis"), light_analysis(light):
             return _run(_prewarm_game_analysis_async(game_id))
     except EngineBusyError as exc:
         # All engines are busy - we do not lose the analysis but postpone it: up to five attempts with a pause of
@@ -515,6 +532,72 @@ def evaluate_missed_engine_match() -> int:
         # Skipped games are logged too: a sweep that only ever skips (reviews lost their depth) is a broken signal.
         logger.info("Engine match sweep: %s games evaluated, %s failed, %s skipped", evaluated, failed, skipped)
     return evaluated
+
+
+async def _unreviewed_ids_async() -> list[int]:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
+    try:
+        async with _task_sessions(engine)() as db:
+            return await engine_match.unreviewed_ids(db)
+    finally:
+        await engine.dispose()
+
+
+def send_rereviews(game_ids: list[int], client: "redis.Redis", limit: int) -> int:  # noqa: UP037 - redis.Redis is generic in stubs only
+    """
+    Publishes the re-review task for the games without a mark, newest first, at most limit; the mark is set with NX
+    before the publish, so two runs at once send a game once. A failed publish takes its mark back and ends the run (the
+    broker is down: the next games would fail the same way); Redis failing ends the run too, with what was sent so far.
+    A process killed between the mark and the publish leaves the game marked: it waits REREVIEW_SPACING, inside a week's
+    window. Returns how many were sent.
+    """
+    spacing_s = int(engine_match.REREVIEW_SPACING.total_seconds())
+    sent = 0
+    for game_id in game_ids:
+        if sent >= limit:
+            break
+        key = engine_match.rereview_key(game_id)
+        try:
+            if not client.set(key, 1, nx=True, ex=spacing_s):
+                continue
+        except redis.RedisError:
+            logger.exception("Re-reviews stopped after %s sent: Redis failed on the mark of game %s", sent, game_id)
+            break
+        try:
+            analyze_game_task.apply_async(args=(game_id,), kwargs={"rereview": True}, retry=False)
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception:
+            logger.exception("Could not send game %s for its review again", game_id)
+            try:
+                client.delete(key)
+            except redis.RedisError:
+                logger.exception("The re-review mark of game %s stays until its TTL", game_id)
+            break
+        sent += 1
+    return sent
+
+
+@celery_app.task(name="rereview_unreviewed_games", ignore_result=True)
+def rereview_unreviewed_games() -> int:
+    """
+    Rated games the background review never reached (its task dropped after five busy-engine retries, the broker down at
+    the game's end) are sent for their review again, so their engine match is evaluated (task 58.1, step 4;
+    src/services/engine_match.py): once an hour, only as many as the analysis queue has room for (engine_match.
+    rereview_room: the batch never turns the fuse on for players' own reviews), at most engine_match.REREVIEW_BATCH.
+    Returns how many were sent.
+    """
+    room = engine_match.rereview_room(analysis_queue_length(), settings.ENGINE_FUSE_QUEUE)
+    if room == 0:
+        logger.info("Re-reviews skipped: no room in the analysis queue")
+        return 0
+    game_ids = _run(_unreviewed_ids_async())
+    if not game_ids:
+        return 0
+    with create_sync_redis_client() as client:
+        sent = send_rereviews(game_ids, client, room)
+    logger.info("Re-reviews: %s of %s unreviewed games sent", sent, len(game_ids))
+    return sent
 
 
 async def _review_win_trading_async() -> rating_abuse.SweepResult:
