@@ -34,6 +34,7 @@ import {rulesOfCorrespondence} from './chessboard/correspondenceGame';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {botGameControls} from './chessboard/botGameControls';
+import {opensPromotionChoice, ownMovePlan} from './chessboard/ownMove';
 import {abortRoute, canTakeBack, rematchRoute, takeBackIncrements, withdrawsRematch} from './chessboard/gameActions';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
@@ -546,7 +547,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
 
         const isPawnPromotion = isPromotionMove(piece, to);
 
-        if (isPawnPromotion && !explicitPromotion && !isPremoveMove) {
+        if (opensPromotionChoice(isPawnPromotion, Boolean(explicitPromotion), isPremoveMove)) {
             // The piece is chosen only for a legal promotion; an illegal one is dropped like any illegal move.
             setSelectedSquare(null);
             setDragState(null);
@@ -568,36 +569,31 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
         const timeTaken = isPremoveMove ? 0 : Math.max(0, performance.now() - moveStartTime.current);
         const uciMove = moveUci(move);
         const newHistory = nextGame.history({verbose: true});
+        // What follows the move (chessboard/ownMove.ts): the increment, the sound, the coach and where the move goes.
+        const plan = ownMovePlan({
+            serverGame: Boolean(gameId), correspondence: inCorrespondence, botGame: Boolean(activeBot),
+            countedBotGame: isRatedBotGame, positionOver: nextGame.isGameOver(),
+        });
 
-        if (activeBot) {
-            applyIncrement(myColor, effectiveIncSeconds);
-        }
+        if (plan.increment) applyIncrement(myColor, effectiveIncSeconds);
 
         setPendingPromotion(null);
         setGame(nextGame);
         setHistory(newHistory);
         setViewIndex(-1);
-        if (!gameId && !nextGame.isGameOver()) {
-            // In PvP the move sound is played by applyMoveMadeSnapshot when the server echoes
-            // move_made (both players receive it); otherwise one's own move sounds
-            // twice: at once here and again from the echo. On the final move (mate/stalemate)
-            // only the outcome is played: the sound of the move itself would be a redundant duplicate.
-            playAudio(resolveMoveSound(move.san));
-        }
+        // In a game against a person the server's echo (move_made) plays the move's sound for both players.
+        if (plan.sound) playAudio(resolveMoveSound(move.san));
         moveStartTime.current = performance.now();
-        // The coach is engine help: never in a game against a person, live or by correspondence.
-        if (!gameId && !inCorrespondence && !isRatedBotGame && !nextGame.isGameOver()) {
-            coachOnPlayerMove(game, game.fen(), uciMove, nextGame.fen());
-        }
+        if (plan.coach) coachOnPlayerMove(game, game.fen(), uciMove, nextGame.fen());
 
-        if (gameId) {
+        if (plan.goes === 'server' && gameId) {
             gameSocket.send('make_move', moveMessage({
                 gameId, move: uciMove, stateVersion: stateVersionRef.current, fen: game.fen(),
                 timeTakenMs: timeTaken, windowBlurred: document.hidden, isPremove: isPremoveMove,
             }));
-        } else if (inCorrespondence) {
+        } else if (plan.goes === 'correspondence') {
             correspondenceMove(uciMove);   // the answer puts the server's position back on the board
-        } else if (activeBot && nextGame.isGameOver()) {
+        } else if (plan.goes === 'botGameOver' && activeBot) {
             const result = finishedPositionResult(nextGame);
             concludeBotGame(activeBot, myColor, result, botGameOverStatus(botNameParam(activeBot), result, !guest),
                 nextGame);
