@@ -72,7 +72,7 @@ def test_the_offsite_copy_gets_only_its_own_settings_not_the_secrets():
     assert ".env" not in files and files == [".env.offsite"]
     assert all(entry.get("required") is False for entry in offsite["env_file"])  # the profile works without the file
     assert set(offsite["environment"]) == {"BACKUP_OFFSITE_PATH", "BACKUP_OFFSITE_INTERVAL_MIN",
-                                           "BACKUP_OFFSITE_KEEP_DAYS", "BACKUP_ALERT_WEBHOOK_URL"}
+                                           "BACKUP_OFFSITE_KEEP_DAYS", "BACKUP_OFFSITE_PRUNE", "BACKUP_ALERT_WEBHOOK_URL"}
 
 
 def test_the_api_health_check_is_the_self_healing_script():
