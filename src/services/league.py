@@ -209,6 +209,9 @@ async def remove_member(db: AsyncSession, user_id: int) -> bool:
             await db.delete(team)
         elif team.owner_id == user_id:
             team.owner_id = rest.user_id
+    # Flushed before the caller reads on: the account erasure re-reads teams under a lock (populate_existing), which
+    # would drop an unflushed new owner (src/db/reread_guard.py caught it).
+    await db.flush()
     return True
 
 
