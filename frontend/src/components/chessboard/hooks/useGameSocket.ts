@@ -62,9 +62,8 @@ import type {SnapshotFields} from '../gameSnapshot';
 import {controlFields} from '../../../config/timeControls';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
-import {SEARCH_ENDING_CODES} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
-import {describeGameOver, describeNoShow, hasStatusKey, messageParam, status} from '../status';
+import {describeGameOver, describeNoShow, hasStatusKey, status} from '../status';
 import type {GameStatus} from '../status';
 import {DRAW_OFFER_INCOMING, offerEventPlan} from '../offerEvents';
 import type {OfferEventType, OpponentGone, OpponentGoneFields} from '../offerEvents';
@@ -83,6 +82,7 @@ import {berserkFrom, eventForOwnGame, eventForShownGame} from '../gameEvents';
 import type {BerserkState, GameEvent, RatingChange} from '../gameEvents';
 import {matchStart} from '../matchStart';
 import {watchStart} from '../watchStart';
+import {httpJoinEndsSearch, resumesSearch, searchPublishedStatus} from '../searchRules';
 import {isWithdrawnSearch} from './useOwnLobbyChallenge';
 import type {RematchStatus} from '../GameControlsPanel';
 import type {ColorPref} from '../boardUtils';
@@ -957,7 +957,7 @@ export function useGameSocket({
                     // leaves the search on: the socket's reconnect joins again.
                     const detail = (await res.json().catch(quietFailure('read the refusal of the HTTP join')))?.detail;
                     const code = typeof detail?.code === 'string' ? detail.code : null;
-                    if (code && SEARCH_ENDING_CODES.has(code) && isSearchingRef.current && searchParamsRef.current === terms) {
+                    if (httpJoinEndsSearch(code, {searching: isSearchingRef.current, sameSearch: searchParamsRef.current === terms})) {
                         const message = serverErrorMessage(code, detail.params, detail.message);
                         if (message) setDrawOfferStatus(message);
                         stopSearching();
@@ -987,11 +987,7 @@ export function useGameSocket({
         // The terms are built once: the socket join, its HTTP repeat and the reconnect re-join all send these.
         const terms: SearchTerms = {...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds), rated: ratedChoice};
         startSearching(terms);
-        setDrawOfferStatus(status(ratedChoice ? 'status.challengePublishedRated' : 'status.challengePublishedCasual', {
-            timeControl: effectiveIncSeconds > 0
-                ? messageParam('timeControl.minutesIncrement', {base: effectiveWhiteBaseMinutes, inc: effectiveIncSeconds})
-                : messageParam('timeControl.minutes', {base: effectiveWhiteBaseMinutes}),
-        }));
+        setDrawOfferStatus(searchPublishedStatus(ratedChoice, effectiveWhiteBaseMinutes, effectiveIncSeconds));
 
         // One channel at a time (review 03.12.2026, C-15): the socket when it is open, otherwise HTTP - a queued socket
         // message would be sent again on reconnect and race the HTTP request. A socket can look open while the network
@@ -1029,8 +1025,8 @@ export function useGameSocket({
     }, [stopSearching, setDrawOfferStatus]);
 
     const resumeSearch = useCallback((params: SearchTerms) => {
-        if (isSearchingRef.current || gameIdRef.current) return;
-        if (performance.now() - searchEndedAtRef.current < RESUME_AFTER_CANCEL_MS) return;
+        if (!resumesSearch({searching: isSearchingRef.current, ownGame: Boolean(gameIdRef.current),
+            sinceSearchEndedMs: performance.now() - searchEndedAtRef.current}, RESUME_AFTER_CANCEL_MS)) return;
         // The reconnect re-join (on "connected") uses these, so the challenge keeps its terms.
         startSearching(params);
     }, [gameIdRef, startSearching]);
