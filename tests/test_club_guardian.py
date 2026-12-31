@@ -111,6 +111,24 @@ async def test_a_child_may_withdraw_a_pending_request(client, db_session, letter
     assert late.status_code == 404 and late.json()["detail"]["code"] == "club_not_found"
 
 
+async def test_a_request_made_again_soon_after_a_withdrawal_is_kept(client, db_session, letters, token_user_1,
+                                                                    token_user_2, test_user_2):
+    """
+    Review of 39.246: asked again within the resend window, the letter still waits and no link is issued - the new
+    membership was never committed and the session rolled it back, while the child was told it waits for the guardian.
+    """
+    await _kid(db_session, test_user_2)
+    club = _club(client, token_user_1)
+    client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    assert client.delete(f"{API}/{club['id']}/membership", headers=_auth(token_user_2)).status_code in (200, 204)
+    again = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    assert again.status_code == 200 and again.json()["pending_guardian"] is True and len(letters) == 1
+    kid_id = test_user_2.id
+    db_session.expire_all()
+    kept = (await db_session.execute(select(ClubMember).where(ClubMember.user_id == kid_id))).scalars().all()
+    assert [(m.club_id, m.pending_guardian) for m in kept] == [(club["id"], True)]
+
+
 async def test_an_adult_joins_at_once_without_a_letter(client, letters, token_user_1, token_user_2):
     club = _club(client, token_user_1)
     joined = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2)).json()
