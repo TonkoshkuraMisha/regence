@@ -3,7 +3,7 @@
 // turn and on the free board it selects a piece of the side to move, moves, or makes a quick move.
 
 import {describe, expect, it} from 'vitest';
-import {mayMoveNow, mayPickUp, squareClickAction, type SquareClickInput} from '../squareClick';
+import {boardTakesMoves, type MoveGuardState, mayMoveNow, mayPickUp, squareClickAction, type SquareClickInput} from '../squareClick';
 
 const board = (pieces: Record<string, 'w' | 'b'>) => (square: string) => (pieces[square] ? {color: pieces[square]} : null);
 const LIVE = board({e2: 'w', g1: 'w', e7: 'b'});
@@ -124,5 +124,29 @@ describe('mayMoveNow (48.13 step 71)', () => {
         expect(mayMoveNow(undefined, 'w', false, 'white')).toBe(false);
         expect(mayMoveNow(null, 'w', false, 'white')).toBe(false);
         expect(mayMoveNow(white, 'b', false, 'white')).toBe(false);
+    });
+});
+
+
+describe('boardTakesMoves (task 48.13, step 113)', () => {
+    const ON: MoveGuardState = {
+        live: true, over: false, spectating: false, botPaused: false, aborting: false, correspondence: false,
+        correspondenceMayMove: false,
+    };
+
+    it('the live position of a game still on takes moves', () => {
+        expect(boardTakesMoves(ON)).toBe(true);
+    });
+
+    it.each([
+        ['a past move shown', {live: false}], ['a result', {over: true}], ['watching', {spectating: true}],
+        ['a paused bot game', {botPaused: true}], ['a cancel on its way', {aborting: true}],
+        ['a correspondence game off its turn', {correspondence: true}],
+    ] as const)('not with %s', (_, change) => {
+        expect(boardTakesMoves({...ON, ...change})).toBe(false);
+    });
+
+    it('a correspondence game on its turn takes moves', () => {
+        expect(boardTakesMoves({...ON, correspondence: true, correspondenceMayMove: true})).toBe(true);
     });
 });

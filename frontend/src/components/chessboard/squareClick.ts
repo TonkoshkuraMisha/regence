@@ -7,6 +7,8 @@
 // rook up: that is how a 960 castling move is written. The board guards the rest
 // (a shown past move, a finished or paused game, the tap's echo click) before asking; it carries out the answer.
 // Which pieces the player may pick up to drag (and that show the grab cursor) is mayPickUp (step 41).
+// Whether the board takes moves at all - the guard before every click, drop and premove's turn - is boardTakesMoves
+// (step 113).
 
 import {colorLetter, letterColor} from './boardUtils';
 
@@ -58,6 +60,30 @@ export interface PickUpInput {
  * game (one's own against a person or a bot) only on the player's own turn - the free board moves either side. A premove
  * does not come here before its turn: usePremoves plays it when the turn has come.
  */
+/** The board's state the move guard reads. */
+export interface MoveGuardState {
+    /** The live position is shown, not a past move (viewIndex -1). */
+    live: boolean;
+    over: boolean;
+    spectating: boolean;
+    botPaused: boolean;
+    /** A cancel of the game is on its way. */
+    aborting: boolean;
+    /** A correspondence game is on the board, and whether the player may move in it now (its own turn, no action on its
+     * way). */
+    correspondence: boolean;
+    correspondenceMayMove: boolean;
+}
+
+/**
+ * Whether the board takes moves (a click, a drop, a premove's turn): only on the live position of a game still on, not
+ * while watching someone else's game, with the bot game paused or a cancel on its way, and in a correspondence game only
+ * when the player may move in it.
+ */
+export function boardTakesMoves(s: MoveGuardState): boolean {
+    return s.live && !s.over && !s.spectating && !s.botPaused && !s.aborting && (!s.correspondence || s.correspondenceMayMove);
+}
+
 export function mayMoveNow(
     piece: { color: string } | null | undefined, turn: 'w' | 'b', inGame: boolean, myColor: 'white' | 'black',
 ): boolean {

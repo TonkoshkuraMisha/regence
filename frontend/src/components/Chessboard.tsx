@@ -99,7 +99,7 @@ import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
 import {squareMarks} from './chessboard/squareMarks';
-import {mayMoveNow, mayPickUp, squareClickAction} from './chessboard/squareClick';
+import {mayMoveNow, mayPickUp, squareClickAction, boardTakesMoves as takesMoves} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
@@ -518,8 +518,10 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
 
     // The board takes moves (a click, a drop, a premove's turn) only on the live position of a game still on, not while
     // watching someone else's game, with the bot game paused or an abort on its way.
-    const boardTakesMoves = viewIndex === -1 && !gameOverResult && !spectatingGameId && !botPaused && !aborting
-        && (!inCorrespondence || correspondenceMayMove);
+    const boardTakesMoves = takesMoves({
+        live: viewIndex === -1, over: Boolean(gameOverResult), spectating: Boolean(spectatingGameId), botPaused, aborting,
+        correspondence: inCorrespondence, correspondenceMayMove,
+    });
 
     // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
     // and legality (chess.js), for a promotion without a chosen piece opens the choice window, then at once shows
