@@ -164,6 +164,11 @@ async def leave_team(db: AsyncSession, user: User) -> None:
     await standing_changed()
 
 
+# Reads of a leaving player's team before giving up: the membership can move to another team between the unlocked read
+# of its team id and the locks (a leave and a join of the same player at once), and then the read starts over.
+LEAVE_ATTEMPTS = 3
+
+
 async def remove_member(db: AsyncSession, user_id: int) -> bool:
     """
     Takes the player out of their team without committing - leave_team, and the account erasure (task 45.14, which used
@@ -171,13 +176,26 @@ async def remove_member(db: AsyncSession, user_id: int) -> bool:
     takes the team with them; an owner hands it to the member who joined earliest. False - the player has no team. The
     caller raises the league's version after its commit (standing_changed), never before it.
     """
-    # Under a row lock (task 45.17, B-10): a second leave at the same moment waits and then finds no membership,
-    # instead of deleting the same row twice (a StaleDataError - a 500).
-    member = (await db.execute(select(TeamMember).where(TeamMember.user_id == user_id).with_for_update())
-              ).scalar_one_or_none()
-    if member is None:
+    # The team's row is locked first, then the membership (task 39.238, cold audit of 31.12.2026). The membership lock
+    # alone (task 45.17, B-10) kept a second leave of the same player from deleting the row twice, but two members
+    # leaving at once each saw the other's uncommitted-deleted row as still there: nobody deleted the team (an empty
+    # team kept its name forever), or an owner who had left kept the team. Leaves of one team now run one after another,
+    # and the second sees the first's commit. The team id is read before the lock, so a membership that moved meanwhile
+    # is read again.
+    for _ in range(LEAVE_ATTEMPTS):
+        team_id = await db.scalar(select(TeamMember.team_id).where(TeamMember.user_id == user_id))
+        if team_id is None:
+            return False
+        team = (await db.execute(select(Team).where(Team.id == team_id).with_for_update()
+                                 .execution_options(populate_existing=True))).scalar_one_or_none()
+        member = (await db.execute(select(TeamMember)
+                                   .where(TeamMember.user_id == user_id, TeamMember.team_id == team_id)
+                                   .with_for_update().execution_options(populate_existing=True))
+                  ).scalar_one_or_none()
+        if member is not None:
+            break
+    else:
         return False
-    team = await db.get(Team, member.team_id)
     await db.delete(member)
     await db.flush()
     rest = (await db.execute(
