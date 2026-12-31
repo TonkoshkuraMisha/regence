@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core import constant_time
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
+from src.db.session import end_reads
 from src.models.club import Club, ClubMember
 from src.models.game import Game
 from src.models.game_outcome import GameResult
@@ -139,6 +140,8 @@ async def ask_consents(db: AsyncSession, coach: User, club_id: int) -> JsonObjec
                 counts["undeliverable"] += 1
             else:
                 counts["limited"] += 1
+    # A pending or held letter issues no link, so its address's lock would wait for the session's end (review of 39.246).
+    await end_reads(db)
     return counts
 
 
