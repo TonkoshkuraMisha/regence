@@ -3,6 +3,7 @@
 // Routes — src/api/study.py, sign-in only. The room lives in Redis (src/services/study_room.py) and has no broadcasts over
 // WebSocket: participants poll its state (poll) once a second. Club materials — the table
 // study_materials.
+import {UiError} from './apiErrors';
 import {apiRequest} from './http';
 
 
@@ -86,3 +87,7 @@ export const studyApi = {
     saveMaterial: (title: string, lesson: unknown) =>
         call<{ id: number; title: string }>('/materials', json('POST', {title, lesson})) as Promise<{ id: number; title: string }>,
 };
+
+/** Whether a failed delete says the material is already gone (study_material_not_found): the list just drops it. */
+export const isMaterialGone = (err: unknown): boolean =>
+    err instanceof UiError && 'key' in err.ui && err.ui.key === 'serverErrors.study_material_not_found';

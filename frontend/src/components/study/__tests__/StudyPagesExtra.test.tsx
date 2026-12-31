@@ -86,6 +86,23 @@ describe('entering a joint review', () => {
         expect(screen.getByTestId('study-materials-count')).toHaveTextContent('1 of 100');
     });
 
+    it('a material already deleted elsewhere leaves the list quietly; another failure is shown', async () => {
+        const fail = (code: string, status: number) => ({ok: false, status, json: async () => ({detail: {code, message: code}})} as Response);
+        let deletes = 0;
+        vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+            if (init?.method === 'DELETE') return ++deletes === 1 ? fail('study_material_not_found', 404) : fail('study_host_only', 403);
+            return {ok: true, status: 200, json: async () => ({materials: [{id: 1, title: 'A', created_at: 'x'}, {id: 2, title: 'B', created_at: 'x'}], max: 100})} as Response;
+        }));
+        openLobby();
+        const deleteA = await screen.findByRole('button', {name: 'Delete “A”'});
+        await act(async () => fireEvent.click(deleteA));
+        await waitFor(() => expect(screen.queryByText('A')).toBeNull());
+        expect(screen.queryByRole('alert')).toBeNull();
+        await act(async () => fireEvent.click(screen.getByRole('button', {name: 'Delete “B”'})));
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        expect(screen.getByText('B')).toBeInTheDocument();
+    });
+
     it('entering a code opens the room; an empty code is ignored', async () => {
         stub({materials: []});
         openLobby();

@@ -10,6 +10,7 @@ is checked under a lock of the owner's user row, so two saves at once cannot bot
 only the columns it shows.
 """
 
+import json
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -28,10 +29,10 @@ MAX_LESSON_BYTES = 200_000
 MAX_STEPS = 60
 
 
-def lesson_fits(lesson: dict[str, Any], size: int) -> bool:
-    """Whether a lesson has 1 to MAX_STEPS steps and its JSON (size characters) is within MAX_LESSON_BYTES."""
+def lesson_fits(lesson: dict[str, Any]) -> bool:
+    """Whether a lesson has 1 to MAX_STEPS steps and its JSON is within MAX_LESSON_BYTES characters."""
     steps = lesson.get("steps")
-    return isinstance(steps, list) and 0 < len(steps) <= MAX_STEPS and size <= MAX_LESSON_BYTES
+    return isinstance(steps, list) and 0 < len(steps) <= MAX_STEPS and len(json.dumps(lesson)) <= MAX_LESSON_BYTES
 
 
 async def titles(db: AsyncSession, owner_id: int) -> list[JsonObject]:
@@ -48,7 +49,9 @@ async def save(db: AsyncSession, owner_id: int, title: str, lesson: dict[str, An
     Adds a material without committing. study_materials_full when the owner already keeps MAX_MATERIALS; the owner's
     user row is locked first, so a second save at the same moment waits and then counts the first one.
     """
-    await db.execute(select(User.id).where(User.id == owner_id).with_for_update())
+    # FOR NO KEY UPDATE, as every users lock (task 39.125): it conflicts with itself, so saves of one owner queue, but
+    # not with the FOR KEY SHARE that inserts referencing the player take.
+    await db.execute(select(User.id).where(User.id == owner_id).with_for_update(key_share=True))
     kept = await db.scalar(select(func.count()).select_from(StudyMaterial).where(StudyMaterial.owner_id == owner_id))
     if (kept or 0) >= MAX_MATERIALS:
         raise DomainError("study_materials_full", max=MAX_MATERIALS)
