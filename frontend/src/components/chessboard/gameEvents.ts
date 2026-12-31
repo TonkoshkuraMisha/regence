@@ -7,7 +7,7 @@
 // OpponentGoneFields). Every field is optional: each event carries only its own; the handlers still check what they
 // read, as before. One side's rating change and the player's own result line (sideRatingChange, ownRatingLine) are
 // read here too (48.13 step 39), and the berserk marks of match_found, spectate_started and berserk (berserkFrom, step
-// 101).
+// 101). Which game an event is about (eventForShownGame, eventForOwnGame, step 111) is decided here as well.
 
 import type {SnapshotFields} from './gameSnapshot';
 
@@ -89,4 +89,23 @@ export interface BerserkState {
 /** The berserk marks of an event (match_found, spectate_started, berserk); an absent field means "no". */
 export function berserkFrom(data: GameEvent): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
+}
+
+/**
+ * An event is about a game the board shows: the player's own or the watched one. An event without a game id (an older
+ * server message) is taken as the board's (task 48.13, step 111; the rule was useGameSocket's isCurrentGameEvent).
+ */
+export function eventForShownGame(data: Pick<GameEvent, 'game_id'> | null | undefined, ownGameId: number | null,
+                                  watchedGameId: number | null): boolean {
+    if (data?.game_id === undefined || data?.game_id === null) return true;
+    const id = Number(data.game_id);
+    return id === ownGameId || id === watchedGameId;
+}
+
+/** An event is about the player's own game, not a watched one: a spectator needs no draw or rematch offer. Without an own
+ * game, never; an event without a game id is the own game's. */
+export function eventForOwnGame(data: Pick<GameEvent, 'game_id'> | null | undefined, ownGameId: number | null): boolean {
+    if (ownGameId === null) return false;
+    if (data?.game_id === undefined || data?.game_id === null) return true;
+    return Number(data.game_id) === ownGameId;
 }
