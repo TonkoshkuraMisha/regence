@@ -324,3 +324,44 @@ def test_a_host_keeps_at_most_rooms_per_host_rooms(client, token_user_1, token_u
     live = [key for key in redis_module.redis_client.kv if key.startswith("study:") and key.count(":") == 1]
     assert len(live) == study_room.ROOMS_PER_HOST
     assert f"study:{codes[0]}:seen" not in redis_module.redis_client.store
+
+
+async def test_no_room_route_holds_a_database_transaction_across_redis(client, token_user_1, token_user_2, monkeypatch):
+    """
+    Task 39.244 (as the arena chat in 39.236): the room's routes went to Redis - a WATCH/MULTI loop that can retry and
+    sleep - inside the request's open read transaction, so a class answering at once held a pool connection per student.
+    """
+    from src.db.session import get_db
+    from src.main import app
+    from src.services import study_room
+    original = app.dependency_overrides[get_db]
+    opened: list = []
+    seen: list[tuple[str, bool]] = []
+
+    async def tracked():
+        async for session in original():
+            opened.append(session)
+            yield session
+
+    def watched(name):
+        real = getattr(study_room, name)
+
+        async def call(*args, **kwargs):
+            seen.append((name, opened[-1].in_transaction()))
+            return await real(*args, **kwargs)
+        return call
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, tracked)
+    for name in ("create", "host_of", "set_board", "say", "ask", "answer", "reveal", "_present"):
+        monkeypatch.setattr(study_room, name, watched(name))
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    host, student = auth(token_user_1), auth(token_user_2)
+    assert client.get(f"{API}/{code}", headers=student).status_code == 200          # the poll admits the student
+    assert client.put(f"{API}/{code}/board", json={"fen": AFTER_E4}, headers=host).status_code == 200
+    assert client.post(f"{API}/{code}/chat", json={"text": "hello"}, headers=student).status_code == 200
+    assert client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["e7e5"]},
+                       headers=host).status_code == 200
+    assert client.post(f"{API}/{code}/answer", json={"answer": "e7e5"}, headers=student).status_code == 200
+    assert client.post(f"{API}/{code}/reveal", headers=host).status_code == 200
+    assert {name for name, _ in seen} >= {"create", "host_of", "set_board", "say", "ask", "answer", "reveal", "_present"}
+    assert [entry for entry in seen if entry[1]] == []
