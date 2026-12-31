@@ -30,7 +30,7 @@ async def _load(db_session) -> None:
 
 
 def test_the_registry_is_the_build_scripts_books_in_order():
-    assert puzzle_books.BOOK_CODES == tuple(book.code for book in build.BOOKS)
+    assert tuple(book.code for book in build.BOOKS) == puzzle_books.BOOK_CODES
     assert puzzle_books.BOOK_TAG == build.BOOK_TAG
 
 
