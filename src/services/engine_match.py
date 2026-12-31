@@ -38,15 +38,18 @@ evaluation rolls back and leaves the game unevaluated; the hourly sweep evaluate
 evaluate_missed_engine_match) then evaluates such a game from its stored review: rated, completed, not a simulation, between
 two people, with a stored review and no result, finished between RETRY_WINDOW and RETRY_GRACE ago. A game the background
 review never reached (its task dropped after five busy-engine retries, the broker down at the game's end) has no stored
-review is not evaluated by this sweep, which makes no engine pass. Such games are counted, so they are seen rather than
-lost silently: count_unreviewed, the same window and players with no stored review, read on every /metrics request into
-regence_engine_match_unreviewed_games (src/core/observability.py, step 3). And they are sent for their review again (step
-4, the worker task rereview_unreviewed_games, once an hour): the newest unreviewed games (unreviewed_ids), at most
-REREVIEW_BATCH a run, each at most once per REREVIEW_SPACING (a Redis mark, rereview_key, set with NX before the task is
-published), and only while the analysis queue is not long (the engine fuse of task 41.13: a re-review run lighter would
-not signal anyway). The regular review task (analyze_game) does the work through the engine pool, stores the review and
-evaluates the engine match as it does after any game; the engine budget grows by at most REREVIEW_BATCH reviews an
-hour, and not at all while players' own reviews queue up. Right after the
+review and is not evaluated by this sweep, which makes no engine pass. Such games are counted, so they are seen rather
+than lost silently: count_unreviewed, the same window and players with no stored review, read on every /metrics request
+into regence_engine_match_unreviewed_games (src/core/observability.py, step 3). And they are sent for their review again
+(step 4, the worker task rereview_unreviewed_games, once an hour): the newest unreviewed games finished more than
+REREVIEW_GRACE ago (unreviewed_ids), each at most once per REREVIEW_SPACING (a Redis mark, rereview_key, set with NX
+before the task is published), and only as many as the analysis queue has room for (rereview_room): with the queue at
+most half the engine fuse of task 41.13 after the batch, so the batch never makes players' own reviews run lighter, and
+never more than REREVIEW_BATCH a run. A re-review that starts while the fuse is on anyway (reviews arrived after the
+publish) does no work and stores nothing (analyze_game, rereview): a light review never signals, and once stored it
+would take the game out of both sweeps for good; its mark stays, and the game is sent again after REREVIEW_SPACING. The
+regular review task does the work through the engine pool, stores the review and evaluates the engine match as it does
+after any game. Right after the
 release that added the column, the games of the week before it have reviews without a depth: the sweep reads them each
 hour and skips them until they leave the window (counted as skipped, newest first, so they never hold up a newer game).
 
@@ -97,14 +100,19 @@ RETRY_WINDOW = timedelta(days=7)
 # depth, one that does not replay) is read again each hour until it leaves the window; newest first, so it never holds up a
 # newer game.
 RETRY_BATCH = 200
-# Re-reviews (step 4): at most this many unreviewed games are sent to the review queue per hourly run - the engine budget
-# grows by at most this many reviews an hour.
+# The re-review run (step 4) leaves a game finished less than this ago alone: an analyze_game message of a worker lost
+# mid-task comes back within the broker's visibility timeout (two hours, celery_app.BROKER_VISIBILITY_TIMEOUT_S), and a
+# re-review sent meanwhile would run the same review twice.
+REREVIEW_GRACE = timedelta(hours=3)
+# Re-reviews (step 4): at most this many unreviewed games are sent to the review queue per run (one beat scheduler runs it
+# once an hour).
 REREVIEW_BATCH = 10
 # A game sent for a re-review is not sent again for this long: its review waits in the queue or retries on a busy engine
 # meanwhile (five retries ENGINE_BUSY_RETRY_S apart), so an hourly run does not stack copies of it.
 REREVIEW_SPACING = timedelta(hours=6)
-# How many of the newest unreviewed games a run reads: more than can carry a mark at once (REREVIEW_BATCH a run over
-# REREVIEW_SPACING), so marked games never hide the ones still to send.
+# How many of the newest unreviewed games a run reads: more than can carry a mark at once with one hourly run (REREVIEW_BATCH
+# a run over REREVIEW_SPACING), so marked games do not hide the ones still to send; extra runs (a beat catching up after a
+# deploy) can mark more, which only slows the next runs down.
 REREVIEW_SCAN = REREVIEW_BATCH * (REREVIEW_SPACING // timedelta(hours=1) + 1)
 # The Redis key of a game's re-review mark (TTL REREVIEW_SPACING; src/core/redis_key_bounds.py).
 REREVIEW_KEY_PREFIX = "engine_match:rereview:"
@@ -296,15 +304,15 @@ async def evaluate_game(db: AsyncSession, game_id: int, report: JsonObject) -> J
     return result
 
 
-def _sweep_window(moment: datetime) -> Select[tuple[int]]:
+def _sweep_window(moment: datetime, grace: timedelta = RETRY_GRACE) -> Select[tuple[int]]:
     """The games the sweep looks at: rated, completed, not a simulation, between two people, unevaluated, finished between
-    RETRY_WINDOW and RETRY_GRACE before moment. The caller adds whether the review is stored."""
+    RETRY_WINDOW and grace before moment. The caller adds whether the review is stored."""
     white, black = aliased(User), aliased(User)
     return (
         select(Game.id).join(white, white.id == Game.white_player_id).join(black, black.id == Game.black_player_id)
         .where(Game.is_rated.is_(True), Game.status == GameStatus.COMPLETED, Game.is_simulation.is_(False),
                Game.engine_match.is_(None), white.is_bot.is_(False), black.is_bot.is_(False),
-               Game.finished_at >= moment - RETRY_WINDOW, Game.finished_at < moment - RETRY_GRACE)
+               Game.finished_at >= moment - RETRY_WINDOW, Game.finished_at < moment - grace)
     )
 
 
@@ -319,15 +327,27 @@ async def count_unreviewed(db: AsyncSession, now: datetime | None = None) -> int
 
 async def unreviewed_ids(db: AsyncSession, now: datetime | None = None, limit: int = REREVIEW_SCAN) -> list[int]:
     """
-    The games count_unreviewed counts, newest first, as plain ids for the re-review run (step 4); the read's transaction
-    is ended before the caller goes to Redis and the broker.
+    The games count_unreviewed counts that finished more than REREVIEW_GRACE ago, newest first, as plain ids for the
+    re-review run (step 4). The caller ends its session before it goes to Redis and the broker.
     """
-    ids = list((await db.execute(
-        _sweep_window(now or datetime.now(UTC)).where(Game.analysis_json.is_(None))
+    return list((await db.execute(
+        _sweep_window(now or datetime.now(UTC), REREVIEW_GRACE).where(Game.analysis_json.is_(None))
         .order_by(Game.finished_at.desc(), Game.id.desc()).limit(limit)
     )).scalars())
-    await db.rollback()
-    return ids
+
+
+def rereview_room(queue_length: int | None, fuse: int) -> int:
+    """
+    How many re-reviews a run may send (step 4): none when the analysis queue's length is unknown (Redis cannot say, and
+    the marks would fail too); the whole batch with the engine fuse off (fuse 0 or less: no review ever runs lighter);
+    otherwise as many as leave the queue at most half the fuse, never more than REREVIEW_BATCH - the batch itself never
+    turns the fuse on for players' own reviews, and the other half takes the reviews that arrive before it starts.
+    """
+    if queue_length is None:
+        return 0
+    if fuse <= 0:
+        return REREVIEW_BATCH
+    return max(0, min(REREVIEW_BATCH, fuse // 2 - queue_length))
 
 
 def rereview_key(game_id: int) -> str:

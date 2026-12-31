@@ -333,6 +333,12 @@ async def test_the_games_to_review_again_are_the_counted_ones_newest_first(db_se
     assert await engine_match.unreviewed_ids(db_session, now=SWEEP_NOW) == [newer, middle, older]
     assert await engine_match.unreviewed_ids(db_session, now=SWEEP_NOW, limit=2) == [newer, middle]
     assert await engine_match.count_unreviewed(db_session, now=SWEEP_NOW) == 3
+    # A game inside REREVIEW_GRACE is counted, but its own task may still come back from a lost worker: not re-sent.
+    recent, _, _, _ = await _game(db_session, name="recent")
+    recent.finished_at = SWEEP_NOW - engine_match.REREVIEW_GRACE / 2
+    await db_session.commit()
+    assert await engine_match.count_unreviewed(db_session, now=SWEEP_NOW) == 4
+    assert await engine_match.unreviewed_ids(db_session, now=SWEEP_NOW) == [newer, middle, older]
 
 
 def test_a_run_reads_more_games_than_can_carry_a_mark():
@@ -344,8 +350,32 @@ def test_a_run_reads_more_games_than_can_carry_a_mark():
 def test_the_rereview_run_is_scheduled_hourly_on_the_analysis_queue():
     from src.worker.celery_app import celery_app
 
-    assert "rereview_unreviewed_games" in {entry["task"] for entry in celery_app.conf.beat_schedule.values()}
+    entry = celery_app.conf.beat_schedule["rereview-unreviewed-games"]
+    assert entry["task"] == "rereview_unreviewed_games"
+    assert entry["schedule"].minute == {53} and len(entry["schedule"].hour) == 24
     assert celery_app.conf.task_routes["rereview_unreviewed_games"] == {"queue": "analysis"}
+
+
+def test_a_lost_workers_review_comes_back_before_a_rereview_is_sent():
+    """A worker lost mid-review hands its message back within the visibility timeout: no second review meanwhile."""
+    from src.worker.celery_app import BROKER_VISIBILITY_TIMEOUT_S
+
+    assert engine_match.REREVIEW_GRACE.total_seconds() > BROKER_VISIBILITY_TIMEOUT_S
+
+
+@pytest.mark.parametrize(("length", "fuse", "room"), [
+    (None, 50, 0),                                   # Redis cannot say
+    (None, 0, 0),
+    (0, 0, engine_match.REREVIEW_BATCH),             # the fuse off: no review runs lighter
+    (0, 50, engine_match.REREVIEW_BATCH),
+    (20, 50, 5),                                     # the queue after the batch stays at half the fuse
+    (25, 50, 0),
+    (49, 50, 0),                                     # just under the fuse: the batch would turn it on
+])
+def test_the_rereview_batch_never_turns_the_fuse_on(length, fuse, room):
+    assert engine_match.rereview_room(length, fuse) == room
+
+
 
 
 @pytest.mark.asyncio

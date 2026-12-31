@@ -39,7 +39,7 @@ def test_two_runs_at_once_send_each_game_once(marks, monkeypatch):
     lock = threading.Lock()
     start = threading.Barrier(2)
 
-    def apply_async(args, retry):
+    def apply_async(args, kwargs, retry):
         with lock:
             sent.append(args[0])
 
@@ -49,7 +49,7 @@ def test_two_runs_at_once_send_each_game_once(marks, monkeypatch):
     def run() -> None:
         with redis.Redis.from_url(os.environ["TEST_REDIS_URL"]) as client:
             start.wait()
-            results.append(tasks.send_rereviews(GAMES, client))
+            results.append(tasks.send_rereviews(GAMES, client, len(GAMES)))
 
     runs = [threading.Thread(target=run) for _ in range(2)]
     for thread in runs:
@@ -66,10 +66,10 @@ def test_two_runs_at_once_send_each_game_once(marks, monkeypatch):
 
 def test_a_marked_game_waits_out_the_spacing(marks, monkeypatch):
     sent: list[int] = []
-    monkeypatch.setattr(tasks.analyze_game_task, "apply_async", lambda args, retry: sent.append(args[0]))
+    monkeypatch.setattr(tasks.analyze_game_task, "apply_async", lambda args, kwargs, retry: sent.append(args[0]))
 
-    assert tasks.send_rereviews(GAMES[:1], marks) == 1
-    assert tasks.send_rereviews(GAMES[:1], marks) == 0       # the next hour: still marked
+    assert tasks.send_rereviews(GAMES[:1], marks, 1) == 1
+    assert tasks.send_rereviews(GAMES[:1], marks, 1) == 0    # the next hour: still marked
     marks.delete(engine_match.rereview_key(GAMES[0]))        # the spacing has passed (the TTL ended)
-    assert tasks.send_rereviews(GAMES[:1], marks) == 1
+    assert tasks.send_rereviews(GAMES[:1], marks, 1) == 1
     assert sent == GAMES[:1] * 2

@@ -240,26 +240,33 @@ def test_evaluate_missed_engine_match(monkeypatch, result, caplog):
 
 class _Marks:
     """A stand-in for the Redis client of send_rereviews: SET NX EX and DELETE on a dict (the race is proved on a real
-    Redis, tests/integration/test_engine_match_races.py)."""
+    Redis, tests/integration/test_engine_match_rereview_real_redis.py). fail_set_after: SET raises after that many."""
 
-    def __init__(self, marked=()):
+    def __init__(self, marked=(), fail_set_after=None, fail_delete=False):
         self.keys = {tasks.engine_match.rereview_key(game_id): 1 for game_id in marked}
         self.ttls = {}
+        self.fail_set_after, self.fail_delete, self.sets = fail_set_after, fail_delete, 0
 
     def set(self, key, value, nx=False, ex=None):
+        if self.fail_set_after is not None and self.sets >= self.fail_set_after:
+            raise redis.ConnectionError("down")
+        self.sets += 1
         if nx and key in self.keys:
             return None
         self.keys[key], self.ttls[key] = value, ex
         return True
 
     def delete(self, key):
+        if self.fail_delete:
+            raise redis.ConnectionError("down")
         self.keys.pop(key, None)
 
 
 def _published(monkeypatch, fail_on=None):
     sent = []
 
-    def apply_async(args, retry):
+    def apply_async(args, kwargs, retry):
+        assert kwargs == {"rereview": True} and retry is False
         if args[0] == fail_on:
             raise ConnectionError("broker down")
         sent.append(args[0])
@@ -268,38 +275,58 @@ def _published(monkeypatch, fail_on=None):
     return sent
 
 
-def test_rereviews_skip_marked_games_and_stop_at_the_batch(monkeypatch):
+BATCH = tasks.engine_match.REREVIEW_BATCH
+
+
+def test_rereviews_skip_marked_games_and_stop_at_the_limit(monkeypatch):
     sent = _published(monkeypatch)
     marks = _Marks(marked=[2])
-    ids = list(range(1, 30))
 
-    assert tasks.send_rereviews(ids, marks) == tasks.engine_match.REREVIEW_BATCH
-    assert sent == [1] + list(range(3, 3 + tasks.engine_match.REREVIEW_BATCH - 1))
+    assert tasks.send_rereviews(list(range(1, 30)), marks, BATCH) == BATCH
+    assert sent == [1] + list(range(3, 3 + BATCH - 1))
     spacing_s = int(tasks.engine_match.REREVIEW_SPACING.total_seconds())
     assert all(marks.ttls[tasks.engine_match.rereview_key(game_id)] == spacing_s for game_id in sent)
+    assert tasks.send_rereviews(list(range(100, 130)), _Marks(), 3) == 3       # the queue's room, below the batch
 
 
 def test_a_failed_publish_takes_its_mark_back_and_ends_the_run(monkeypatch, caplog):
     sent = _published(monkeypatch, fail_on=2)
     marks = _Marks()
 
-    assert tasks.send_rereviews([1, 2, 3], marks) == 1
+    assert tasks.send_rereviews([1, 2, 3], marks, BATCH) == 1
     assert sent == [1]
     assert tasks.engine_match.rereview_key(2) not in marks.keys   # the next run sends it
     assert tasks.engine_match.rereview_key(3) not in marks.keys   # never tried: the broker is down
     assert "Could not send game 2" in caplog.text
 
 
-def test_no_rereviews_while_the_analysis_queue_is_long(monkeypatch):
-    monkeypatch.setattr(tasks, "analysis_queue_is_long", lambda: True)
+def test_a_mark_that_cannot_be_taken_back_is_logged_and_the_run_ends(monkeypatch, caplog):
+    _published(monkeypatch, fail_on=1)
+    assert tasks.send_rereviews([1, 2], _Marks(fail_delete=True), BATCH) == 0
+    assert "Could not send game 1" in caplog.text and "stays until its TTL" in caplog.text
+
+
+@pytest.mark.parametrize("fails_after", [0, 1])
+def test_redis_failing_ends_the_run_with_what_was_sent(monkeypatch, caplog, fails_after):
+    """Redis connects lazily: an outage shows up at a mark, before the first game or in the middle of the run."""
+    sent = _published(monkeypatch)
+    assert tasks.send_rereviews([7, 8, 9], _Marks(fail_set_after=fails_after), BATCH) == fails_after
+    assert sent == [7, 8, 9][:fails_after]
+    assert f"Re-reviews stopped after {fails_after} sent" in caplog.text
+
+
+def test_no_rereviews_without_room_in_the_analysis_queue(monkeypatch):
+    monkeypatch.setattr(tasks.settings, "ENGINE_FUSE_QUEUE", 50)
+    monkeypatch.setattr(tasks, "analysis_queue_length", lambda: 25)
     monkeypatch.setattr(tasks.engine_match, "unreviewed_ids", _recorder(read := [], "ids", result=[1]))
     assert tasks.rereview_unreviewed_games() == 0
     assert read == []                                            # not even the read
 
 
-def test_rereviews_read_the_games_and_send_them(monkeypatch):
-    monkeypatch.setattr(tasks, "analysis_queue_is_long", lambda: False)
-    monkeypatch.setattr(tasks.engine_match, "unreviewed_ids", _recorder([], "ids", result=[5, 4]))
+def test_rereviews_read_the_games_and_send_as_many_as_there_is_room_for(monkeypatch):
+    monkeypatch.setattr(tasks.settings, "ENGINE_FUSE_QUEUE", 50)
+    monkeypatch.setattr(tasks, "analysis_queue_length", lambda: 23)    # room: 25 - 23 = 2
+    monkeypatch.setattr(tasks.engine_match, "unreviewed_ids", _recorder([], "ids", result=[5, 4, 3]))
     sent = _published(monkeypatch)
     marks = _Marks()
 
@@ -315,17 +342,15 @@ def test_rereviews_read_the_games_and_send_them(monkeypatch):
     assert sent == [5, 4]
 
 
-def test_rereviews_without_redis_send_nothing(monkeypatch, caplog):
-    monkeypatch.setattr(tasks, "analysis_queue_is_long", lambda: False)
-    monkeypatch.setattr(tasks.engine_match, "unreviewed_ids", _recorder([], "ids", result=[5]))
-    sent = _published(monkeypatch)
-
-    def down():
-        raise redis.ConnectionError("down")
-
-    monkeypatch.setattr(tasks, "create_sync_redis_client", down)
-    assert tasks.rereview_unreviewed_games() == 0
-    assert sent == [] and "Redis is unavailable" in caplog.text
+def test_a_rereview_that_meets_a_long_queue_does_no_work(monkeypatch):
+    """Run lighter it would store a review that never signals and leaves both sweeps; the mark brings it back later."""
+    calls: list[str] = []
+    _patch_analysis(monkeypatch, calls)
+    monkeypatch.setattr(tasks, "analysis_queue_is_long", lambda: True)
+    assert tasks.analyze_game_task(5, rereview=True) == {"game_id": 5, "status": "deferred"}
+    assert calls == []
+    assert tasks.analyze_game_task(5) == {"moves": []}           # a player's own review still runs (lighter)
+    assert calls == ["index", "analyze", "puzzles", "match", "rival"]
 
 
 @pytest.mark.parametrize("count", [0, 2])
