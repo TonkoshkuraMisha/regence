@@ -950,7 +950,8 @@ class Matchmaker:
                 raise MatchmakingError("players_busy") from exc
         if record is not None:
             # After the live slots, in the order a game's finish takes its locks (the live slots, then the arena entries,
-            # game_state.finish_game -> arena.on_game_finished): a caller's row lock taken before the slots could wait in
+            # game_state.finish_game -> arena.on_game_finished; an arena start takes its arena row just before the entries,
+            # task 39.239, which no finish locks): a caller's row lock taken before the slots could wait in
             # a circle with a finish of the same player's previous game (review of 39.234). Flushed on its own, outside
             # the busy-player handling: a broken constraint of the caller's row is a defect, not "players_busy".
             try:
