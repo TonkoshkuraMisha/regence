@@ -10,7 +10,9 @@
 // - drawStatusAfterMove: a move answers a draw offer: the side it was made to declines it by moving, and the offerer's
 //   own move does not cancel it;
 // - snapshotArena: the arena a game belongs to (match_found and the reconnect snapshot carry arena_id; the HTTP poll
-//   does not), so the end of the game can lead back to the tournament (owner request 13.12.2026).
+//   does not), so the end of the game can lead back to the tournament (owner request 13.12.2026);
+// - eventClocks, clockSyncClocks, moveSoundSan (step 110): the clocks an event carries, the clocks of an outage's
+//   compensation for the position shown, and the move whose sound a move snapshot plays.
 
 import {hasStatusKey} from './status';
 import type {GameStatus} from './status';
@@ -129,6 +131,33 @@ export function snapshotClocks(data: SnapshotFields): { white: number; black: nu
         white: data.white_time_ms !== undefined ? Number(data.white_time_ms) : base,
         black: data.black_time_ms !== undefined ? Number(data.black_time_ms) : base,
     };
+}
+
+/** The clocks an event names (move_made, game_over, berserk): only the sides it carries, ms. */
+export function eventClocks(data: Pick<SnapshotFields, 'white_time_ms' | 'black_time_ms'>): { white?: number; black?: number } {
+    return {
+        ...(data.white_time_ms !== undefined ? {white: Number(data.white_time_ms)} : {}),
+        ...(data.black_time_ms !== undefined ? {black: Number(data.black_time_ms)} : {}),
+    };
+}
+
+/**
+ * The clocks of a clock_sync (the server compensated an outage, task 42.17) - only for the position shown, the same
+ * state_version: a newer move brings its own clocks. Null - not this position.
+ */
+export function clockSyncClocks(data: Pick<SnapshotFields, 'state_version' | 'white_time_ms' | 'black_time_ms'>,
+                                shown: number): { white: number; black: number } | null {
+    if (Number(data.state_version) !== shown) return null;
+    return {white: Number(data.white_time_ms), black: Number(data.black_time_ms)};
+}
+
+/**
+ * The move whose sound a move snapshot plays: the event's SAN, else the last move of its history. Null on the final move
+ * - only the outcome is played then; the move's own sound (a check on mate) would come just before the fanfare.
+ */
+export function moveSoundSan(data: { san?: string; game_over?: boolean }, history: readonly { san: string }[]): string | null {
+    if (data.game_over) return null;
+    return data.san || (history.length > 0 ? history[history.length - 1].san : '');
 }
 
 /**
