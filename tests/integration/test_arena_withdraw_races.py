@@ -15,7 +15,7 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from src.core.errors import DomainError
 from src.models.arena import Arena, ArenaGame, ArenaPlayer
@@ -160,7 +160,8 @@ async def test_a_leave_still_committing_holds_the_start_until_it_lands(pg, real_
     assert await _games(pg, arena_id) == []
 
 
-async def test_a_start_holding_the_entries_and_a_leave_holding_the_arena_do_not_deadlock(pg):
+@pytest.mark.parametrize("in_a_division", [False, True])
+async def test_a_start_holding_the_entries_and_a_leave_holding_the_arena_do_not_deadlock(pg, in_a_division):
     """
     Task 39.239 (cold audit of 31.12.2026): the game's transaction locked both entries and then inserted the ArenaGame,
     whose foreign key check takes FOR KEY SHARE on the arena row; a leave locks the arena row FOR UPDATE first and then
@@ -169,6 +170,16 @@ async def test_a_start_holding_the_entries_and_a_leave_holding_the_arena_do_not_
     waits for the game's commit and then leaves a game in play.
     """
     arena_id, (a, b) = await _arena(pg, 2)
+    if in_a_division:                     # the pair plays in a second division: the leave locks the root, then it
+        async with pg() as db:
+            root = await db.get(Arena, arena_id)
+            division = Arena(parent_id=root.id, division=2, base_time_ms=root.base_time_ms,
+                             increment_ms=root.increment_ms, starts_at=root.starts_at, ends_at=root.ends_at)
+            db.add(division)
+            await db.flush()
+            await db.execute(update(ArenaPlayer).where(ArenaPlayer.arena_id == arena_id).values(arena_id=division.id))
+            await db.commit()
+            arena_id = division.id
     async with pg() as db:
         game = Game(white_player_id=a, black_player_id=b, status=GameStatus.IN_PROGRESS)
         db.add(game)

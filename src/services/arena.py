@@ -849,13 +849,14 @@ def _arena_row(arena_id: int, white: int, black: int) -> Callable[[AsyncSession,
     takes them in (slots, then entries). A leave that comes after this lock waits for the game's commit: the player then
     leaves a game in play, as any leave during one. The refused pair has lost what any refused start loses (a published
     lobby seek, watching a game: matchmaker._start_reserved_game), as with players_busy. The arena row is taken (FOR
-    SHARE) before the entries, the order every other path takes them in (task 39.239).
+    SHARE) before the entries (task 39.239): every path that locks both takes the row first, and none takes an entry and
+    then the row (a finish locks no arena row).
     """
     async def add(session: AsyncSession, game_id: int) -> None:
         from src.services.matchmaker import MatchmakingError
 
-        # The arena row first, FOR SHARE (task 39.239, cold audit of 31.12.2026): a leave, a join and the event routes
-        # lock it FOR UPDATE before an entry, and the ArenaGame insert below needs FOR KEY SHARE on it. Taken after the
+        # The arena row first, FOR SHARE (task 39.239, cold audit of 31.12.2026): a leave and the event routes lock it
+        # FOR UPDATE before an entry, and the ArenaGame insert below needs FOR KEY SHARE on it. Taken after the
         # entries, a leave holding the row and waiting on an entry deadlocked with this start (a 500 to one of them).
         # FOR SHARE keeps starts of one arena from waiting on each other.
         await session.execute(select(Arena.id).where(Arena.id == arena_id).with_for_update(read=True))
