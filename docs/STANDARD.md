@@ -1449,6 +1449,11 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 31.12.2026 - Never cut a linter's or type checker's output with `head`: every line it prints is a finding. On 30.12
+  `ruff check . --quiet | head -5` showed one error and hid a SIM300 below it, and merge train 275 failed on the lint
+  job, a 35-minute rerun. Run the check whole (`ruff check . --quiet` prints only errors) or keep the summary with
+  `tail`. Guard: none - the check lives in the agent's harness, not the repository: the FORGE `guard-bash.py` hook
+  blocks ruff, mypy, eslint, oxlint, tsc and `npm run lint` piped into `head` (owner's permission, 31.12.2026).
 - 30.12.2026 - A protection added to one channel of a result must be added to every channel that writes the same
   result. The tournament save took the player's row lock and took back its session only for its own game (tasks 43.14,
   39.153), but the ladder save - the same endpoint, the same read-modify-write of a rating - only read its session and
