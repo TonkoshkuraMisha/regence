@@ -922,7 +922,8 @@ For each section: what it does → files → where the data comes from → how i
   Participants write (rate-limited, civility filter, chat ban; one who left still writes, one the organiser of a custom
   tournament removed only reads, `events.removed_from`); a child gets no chat; a block hides the other side's
   lines; a report on a line is checked against the stream (`moderation.report`, context `arena:<id>`).
-- **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
+- **Joint review** (`study_room.py`): a room in Redis, the host controls the board; a session saved as a lesson is a
+  club material (`study_materials.py`, table `study_materials`: at most `MAX_MATERIALS` per owner, task 39.240). **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams. The standing
   of a season is cached in Redis with the league's version (TD-36, `league:standing:<season>`, 300 s): a rated game
   between two teams and every roster change raise the version after their commit, so the table is never older than
