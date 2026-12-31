@@ -47,11 +47,14 @@ async def test_skipped_conversations_take_no_places_in_the_list(client, db_sessi
 
     listed = client.get(API, headers=auth(token_user_1)).json()["conversations"]
     assert [c["username"] for c in listed] == ["dm_newer", "dm_older"]
+    # Task 39.243: the badge counts what the list can open - not the closed account, the child or the hidden one.
+    assert client.get(f"{API}/unread", headers=auth(token_user_1)).json() == {"unread": 2}
     # The hidden correspondent writes again: their conversation comes back first and the oldest leaves the two.
     await writes("hidden")
     await db_session.commit()
     listed = client.get(API, headers=auth(token_user_1)).json()["conversations"]
     assert [c["username"] for c in listed] == ["dm_hidden", "dm_newer"]
+    assert client.get(f"{API}/unread", headers=auth(token_user_1)).json() == {"unread": 3}
 
 
 async def test_conversation_unread_and_read(client, token_user_1, token_user_2, monkeypatch):

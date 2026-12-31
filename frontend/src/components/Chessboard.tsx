@@ -34,6 +34,8 @@ import {rulesOfCorrespondence} from './chessboard/correspondenceGame';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {botGameControls} from './chessboard/botGameControls';
+import {opensPromotionChoice, ownMovePlan} from './chessboard/ownMove';
+import {abortRoute, canTakeBack, rematchRoute, takeBackIncrements, withdrawsRematch} from './chessboard/gameActions';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
@@ -99,7 +101,7 @@ import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
 import {squareMarks} from './chessboard/squareMarks';
-import {mayMoveNow, mayPickUp, squareClickAction} from './chessboard/squareClick';
+import {mayMoveNow, mayPickUp, squareClickAction, boardTakesMoves as takesMoves} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
@@ -518,8 +520,10 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
 
     // The board takes moves (a click, a drop, a premove's turn) only on the live position of a game still on, not while
     // watching someone else's game, with the bot game paused or an abort on its way.
-    const boardTakesMoves = viewIndex === -1 && !gameOverResult && !spectatingGameId && !botPaused && !aborting
-        && (!inCorrespondence || correspondenceMayMove);
+    const boardTakesMoves = takesMoves({
+        live: viewIndex === -1, over: Boolean(gameOverResult), spectating: Boolean(spectatingGameId), botPaused, aborting,
+        correspondence: inCorrespondence, correspondenceMayMove,
+    });
 
     // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
     // and legality (chess.js), for a promotion without a chosen piece opens the choice window, then at once shows
@@ -545,7 +549,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
 
         const isPawnPromotion = isPromotionMove(piece, to);
 
-        if (isPawnPromotion && !explicitPromotion && !isPremoveMove) {
+        if (opensPromotionChoice(isPawnPromotion, Boolean(explicitPromotion), isPremoveMove)) {
             // The piece is chosen only for a legal promotion; an illegal one is dropped like any illegal move.
             setSelectedSquare(null);
             setDragState(null);
@@ -567,36 +571,31 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
         const timeTaken = isPremoveMove ? 0 : Math.max(0, performance.now() - moveStartTime.current);
         const uciMove = moveUci(move);
         const newHistory = nextGame.history({verbose: true});
+        // What follows the move (chessboard/ownMove.ts): the increment, the sound, the coach and where the move goes.
+        const plan = ownMovePlan({
+            serverGame: Boolean(gameId), correspondence: inCorrespondence, botGame: Boolean(activeBot),
+            countedBotGame: isRatedBotGame, positionOver: nextGame.isGameOver(),
+        });
 
-        if (activeBot) {
-            applyIncrement(myColor, effectiveIncSeconds);
-        }
+        if (plan.increment) applyIncrement(myColor, effectiveIncSeconds);
 
         setPendingPromotion(null);
         setGame(nextGame);
         setHistory(newHistory);
         setViewIndex(-1);
-        if (!gameId && !nextGame.isGameOver()) {
-            // In PvP the move sound is played by applyMoveMadeSnapshot when the server echoes
-            // move_made (both players receive it); otherwise one's own move sounds
-            // twice: at once here and again from the echo. On the final move (mate/stalemate)
-            // only the outcome is played: the sound of the move itself would be a redundant duplicate.
-            playAudio(resolveMoveSound(move.san));
-        }
+        // In a game against a person the server's echo (move_made) plays the move's sound for both players.
+        if (plan.sound) playAudio(resolveMoveSound(move.san));
         moveStartTime.current = performance.now();
-        // The coach is engine help: never in a game against a person, live or by correspondence.
-        if (!gameId && !inCorrespondence && !isRatedBotGame && !nextGame.isGameOver()) {
-            coachOnPlayerMove(game, game.fen(), uciMove, nextGame.fen());
-        }
+        if (plan.coach) coachOnPlayerMove(game, game.fen(), uciMove, nextGame.fen());
 
-        if (gameId) {
+        if (plan.goes === 'server' && gameId) {
             gameSocket.send('make_move', moveMessage({
                 gameId, move: uciMove, stateVersion: stateVersionRef.current, fen: game.fen(),
                 timeTakenMs: timeTaken, windowBlurred: document.hidden, isPremove: isPremoveMove,
             }));
-        } else if (inCorrespondence) {
+        } else if (plan.goes === 'correspondence') {
             correspondenceMove(uciMove);   // the answer puts the server's position back on the board
-        } else if (activeBot && nextGame.isGameOver()) {
+        } else if (plan.goes === 'botGameOver' && activeBot) {
             const result = finishedPositionResult(nextGame);
             concludeBotGame(activeBot, myColor, result, botGameOverStatus(botNameParam(activeBot), result, !guest),
                 nextGame);
@@ -695,6 +694,11 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
         putPosition(position);
     }, [correspondenceView, correspondence.revision]); // eslint-disable-line react-hooks/exhaustive-deps -- the server's answer alone puts the position
 
+    // The board's state the game controls' routes read (chessboard/gameActions.ts).
+    const gameActionState = {
+        botGame: Boolean(activeBot), serverGame: Boolean(gameId), over: Boolean(gameOverResult), plies: history.length,
+    };
+
     const handleLeaveSpectate = () => {
         if (spectatingGameId) {
             gameSocket.send('leave_spectate', {game_id: spectatingGameId});
@@ -712,8 +716,9 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // bot stops, the snapshot goes (the live-game effect below clears it once gameOverResult is set). A ladder or tournament
     // game waits for the server first; its answer then changes only the same game still in progress (task 39.74).
     const handleAbortGame = () => {
-        if (activeBot && !gameId) {
-            if (!canAbortBotGame || abortingRef.current) return;
+        const route = abortRoute(gameActionState, canAbortBotGame);
+        if (route === 'bot') {
+            if (abortingRef.current) return;
             abortingRef.current = true;
             setAborting(true);
             const asked = gameQuestion.ask();
@@ -740,18 +745,19 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
             })();
             return;
         }
-        if (!gameId || gameOverResult || history.length >= 2) return;
+        if (route !== 'server' || !gameId) return;
         dropMoveInHand();
         gameSocket.send('abort_game', {game_id: gameId});
     };
 
     // Rematch: for a human, an offer through the server (offer_rematch), against a bot, a new game at once with the other colour.
     const handleOfferRematch = () => {
-        if (gameId && gameOverResult) {
+        const route = rematchRoute(gameActionState);
+        if (route === 'offer' && gameId) {
             gameSocket.send('offer_rematch', {game_id: gameId});
             setRematchStatus('offered_by_me');
             playAudio('premove');
-        } else if (activeBot && gameOverResult) {
+        } else if (route === 'bot' && activeBot) {
             const nextColor = otherColor(myColor);
             // A rematch uses the same starting position as the played game; with a handicap, the same handicap (the position
             // is recomputed: the colours change).
@@ -801,7 +807,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // A game against a human in progress cannot be left this way.
     const handleResetSandbox = () => {
         if (gameId && !gameOverResult) return;
-        if (gameId && (rematchStatus === 'offered_by_me' || rematchStatus === 'offered_by_opponent')) {
+        if (gameId && withdrawsRematch(rematchStatus)) {
             // On leaving a finished game, we withdraw a pending rematch offer: otherwise the opponent could
             // accept it later and drag the player into a game they no longer expect.
             gameSocket.send('decline_rematch', {game_id: gameId});
@@ -827,12 +833,9 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const handleCoachTakeBack = () => {
         const previous = coach.takeBack();
         if (!previous) return;
-        if (activeBot) {
-            applyIncrement(myColor, -effectiveIncSeconds);
-            if (game.history().length - previous.history().length > 1) {
-                applyIncrement(otherColor(myColor), -effectiveIncSeconds);
-            }
-        }
+        const increments = takeBackIncrements(Boolean(activeBot), game.history().length - previous.history().length);
+        if (increments.mine) applyIncrement(myColor, -effectiveIncSeconds);
+        if (increments.theirs) applyIncrement(otherColor(myColor), -effectiveIncSeconds);
         putPosition(previous);
         moveStartTime.current = performance.now();
         playAudio('move');
@@ -854,9 +857,9 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // Take-back on the free board and in an ordinary bot game. In a bot game two plies are removed:
     // the bot's reply and one's own move, so that the turn returns to the player. The clocks are not returned.
     const handleUndoSandboxMove = () => {
-        if (gameId || spectatingGameId || history.length === 0 || isBotThinking || !!gameOverResult) return;
         // A ladder or tournament game has no take-backs (the server would not count such a game anyway).
-        if (isRatedBotGame) return;
+        if (!canTakeBack(gameActionState, {spectating: Boolean(spectatingGameId), botThinking: isBotThinking,
+            counted: isRatedBotGame})) return;
         coach.keepMove();
         showPosition(takeBackPosition(game, Boolean(activeBot), myColor));
         playAudio('move');

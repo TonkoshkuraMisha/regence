@@ -348,6 +348,9 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/services/two_factor.py: begin_setup: set: _pending_key(user.id)':
         ('TTL PENDING_SETUP_S',
          'one two_factor:pending:{user_id} per player'),
+    'src/worker/tasks.py: send_rereviews: set: key':
+        ('TTL engine_match.REREVIEW_SPACING (6 h) set with the write (NX)',
+         'one per unreviewed game; <= REREVIEW_BATCH (10) new a run -> 10 x runs in 6 h (60 with one hourly beat)'),
     'src/worker/tasks.py: _beat_heartbeat_async: set: BEAT_HEARTBEAT_KEY':
         ('TTL BEAT_HEARTBEAT_TTL_S (1 day)',
          'fixed single key'),

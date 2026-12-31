@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import secrets
+import zlib
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ColumnElement, func, select, update
@@ -39,6 +40,7 @@ from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
 from src.core.security import hash_password
+from src.db.dialect import xact_lock
 from src.db.session import AsyncSessionLocal, db_key_broken, end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
@@ -57,9 +59,14 @@ GUARDIAN = "guardian"
 # Consent letters are not a way to flood the guardian's mailbox (cold audit, task 39.20): asking again for the same club
 # within CLUB_CONSENT_RESEND_S sends no new letter (the last one still works; short, so a lost letter can be asked for
 # again soon), and one address gets at most CLUB_CONSENT_LETTERS_PER_DAY of them in a day, used ones too
-# (too_many_emails). Siblings sharing a guardian's address share that budget.
+# (too_many_emails), whichever club asked; each purpose (CLUB, CLUB_TABLE) counts its own.
 CLUB_CONSENT_RESEND_S = 2 * 60
 CLUB_CONSENT_LETTERS_PER_DAY = 5
+# The advisory-lock namespace (src/db/dialect.xact_lock) of one address's guardian letters (task 39.246): the resend
+# window and the daily allowance are counted under it, so a coach's double click or two requests at once send one letter
+# and never go past the allowance. Keyed by the address, as the allowance is counted. Taken numbers:
+# moderation.REQUEST_LOCK_NAMESPACE (3993), account_state.ACCOUNT_LOCK_NAMESPACE (3994).
+GUARDIAN_LETTER_LOCK_NAMESPACE = 3995
 DAY_S = 24 * 60 * 60
 # The unique index of users.email (src/models/user.py: unique=True, index=True; created by migration 8af135d15cee as
 # op.f("ix_users_email")): the database's last word on "one address, one player" when two confirmations race (39.227).
@@ -365,14 +372,26 @@ async def request_club_table_consent(db: AsyncSession, user: User, club_id: int,
     return sent
 
 
+def address_lock_key(email: str) -> int:
+    """
+    The 32-bit key of an address for xact_lock (pg_advisory_xact_lock takes two integers): its CRC-32, shifted into the
+    signed range. Two addresses that share a key only wait for each other; nothing is refused because of it.
+    """
+    return zlib.crc32(email.encode()) - 2**31
+
+
 async def _guardian_letter(db: AsyncSession, user: User, club_id: int, purpose: str, kind: mailer.Kind, path: str,
                            **params: str) -> tuple[str, bool]:
     """
     A guardian's consent letter about a club (purpose CLUB or CLUB_TABLE): the masked address and whether a letter went
     out. Each purpose has its own resend window and daily allowance, so table letters never use up the membership ones.
+    The address's letters are counted and issued under its lock (task 39.246: "check, then write" let a double click send
+    two); the lock ends with the commit of the new link (_issue) or with the caller's transaction. A caller that asks for
+    several addresses in one transaction asks in their order (club_table.ask_consents), so two never wait in a circle.
     """
     if not user.email:
         raise ApiError(409, "club_guardian_email_required")
+    await xact_lock(db, GUARDIAN_LETTER_LOCK_NAMESPACE, address_lock_key(user.email))
     # A letter's issue time is its expiry minus the lifetime (expires_at is written by this module's clock).
     ttl = timedelta(seconds=settings.CLUB_CONSENT_TTL_S)
     issued_after = _now() + ttl

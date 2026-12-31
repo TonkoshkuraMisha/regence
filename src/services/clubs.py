@@ -62,6 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from src.core.errors import ApiError, DomainError
+from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.game import Game
@@ -479,6 +480,10 @@ async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: Club
             user = reloaded
     coach = await db.get(User, coach_id)
     email = await email_links.request_club_consent(db, user, club_id, club_name, coach.username if coach else "?")
+    # A sent letter committed the membership with its link; a letter that still waits (asked again within the resend
+    # window) issues none, so the membership is committed here - else a request made again after a withdrawal was rolled
+    # back with the session - and the address's lock ends with it (review of 39.246).
+    await db.commit()
     return {"pending_guardian": True, "club_id": club_id, "club": club_name, "email": email}
 
 
@@ -608,15 +613,29 @@ async def remove(db: AsyncSession, coach: User, club_id: int, username: str) -> 
 
 async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, note: str | None,
                  due_at: datetime | None, items: list[JsonObject]) -> JsonObject:
-    """The coach gives a homework; every student gets a notification. Not in kid mode: its title and note are free text."""
+    """
+    The coach gives a homework; every student gets a notification. Not in kid mode: its title and note are free text. A
+    club gets at most club_rules.ASSIGNMENTS_PER_DAY homeworks in a day (club_assignments_daily, task 39.245).
+    """
     kid_mode.ensure_not_kid(coach, "club_kid_mode")
     moderation.ensure_may_write(coach)
     club = await _coached(db, club_id, coach)
-    if due_at is not None and due_at <= _now():
+    # A date without a timezone is taken as UTC, how every moment is stored (task 39.242: comparing it with the aware
+    # clock raised TypeError - a 500).
+    due_at = as_utc(due_at) if due_at is not None else None
+    now = _now()
+    if due_at is not None and due_at <= now:
         raise DomainError("club_due_past")
+    # The club's row is locked before the day's homeworks are counted (task 39.245), so two at once cannot both take
+    # the last place; FOR NO KEY UPDATE - the row's key does not change.
+    await db.execute(select(Club.id).where(Club.id == club.id).with_for_update(key_share=True))
+    given = await db.scalar(select(func.count()).select_from(ClubAssignment).where(
+        ClubAssignment.club_id == club.id, ClubAssignment.created_at > now - club_rules.ASSIGNMENTS_WINDOW))
+    if (given or 0) >= club_rules.ASSIGNMENTS_PER_DAY:
+        raise DomainError("club_assignments_daily", max=club_rules.ASSIGNMENTS_PER_DAY)
     row = ClubAssignment(club_id=club.id, title=club_rules.title(title),
                          note=club_rules.free_text(note, club_rules.NOTE_MAX), due_at=due_at,
-                         items=club_rules.items(items))
+                         items=club_rules.items(items), created_at=now)
     db.add(row)
     await db.flush()
     payload = {"club_id": club.id, "club": club.name, "title": row.title}

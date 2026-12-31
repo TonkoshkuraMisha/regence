@@ -16,14 +16,18 @@ drops them from those present); the host has no other way to remove a participan
 between them stay in the room but do not read each other's chat lines, and the host gets no answer of a player with a
 block between them (contact_rules.blocked_among, as the arena chat). The list of those present is not filtered, as an
 arena's is not.
+Club materials (/study/materials): the rules and limits are src/services/study_materials.py (task 39.240: at most
+MAX_MATERIALS per owner, a delete route frees a place).
+No pool connection across Redis (task 39.244, as the arena chat in 39.236): the room lives in Redis, where a write is a
+WATCH/MULTI loop that can retry and sleep. Every room route ends its read transaction (end_reads) before it calls
+study_room, and the block check ends it again before the room goes on; the reads after the room (_shown) open a short
+new one. A class answering at once would otherwise hold a pool connection for each student while Redis is slow.
 """
 
-import json
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field, Strict
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
@@ -32,21 +36,21 @@ from src.api.route_params import BodyInt, RowId
 from src.core.errors import ApiError, DomainError
 from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.study import StudyMaterial
 from src.models.user import User
 from src.services import civility, contact_rules, kid_mode, moderation
+from src.services import study_materials as materials
 from src.services import study_room as room
 
 router = APIRouter(dependencies=[Depends(rate_limit("study", "RATE_LIMIT_PUZZLES"))])
 
 # Where the room names a player: the host, those present, the answers (host only) and the chat lines.
 _ROOM_NAME_KEYS = ("host", "participants", "name", "from")
-MAX_LESSON_BYTES = 200_000
-MAX_STEPS = 60
 _CODES = {"study_room_not_found": status.HTTP_404_NOT_FOUND, "study_host_only": status.HTTP_403_FORBIDDEN,
           "chat_kid_mode": status.HTTP_403_FORBIDDEN, "contact_you_blocked": status.HTTP_403_FORBIDDEN,
-          "writing_banned": status.HTTP_403_FORBIDDEN, "study_room_full": status.HTTP_409_CONFLICT}
+          "writing_banned": status.HTTP_403_FORBIDDEN, "study_room_full": status.HTTP_409_CONFLICT,
+          "study_materials_full": status.HTTP_409_CONFLICT}
 
 
 async def _shown(db: AsyncSession, user: User, data: JsonObject) -> JsonObject:
@@ -91,12 +95,14 @@ async def _refuse_blocked(db: AsyncSession, user: User, host_id: int) -> None:
     if host_id == user.id:
         return
     refusal = await contact_rules.block_refusal(db, user.id, host_id, "study_room_not_found")
+    await end_reads(db)                              # the room goes on to Redis next (task 39.244)
     if refusal is not None:
         raise DomainError(refusal)
 
 
 async def _admit(db: AsyncSession, user: User, code: str) -> None:
     """_refuse_blocked before a participant writes (a chat line, an answer); the poll runs it on the room it loads."""
+    await end_reads(db)                              # the signed-in user's read, before Redis (task 39.244)
     await _refuse_blocked(db, user, await room.host_of(code))
 
 
@@ -142,30 +148,36 @@ class MaterialIn(BaseModel):
 
 @router.post("", response_model=None, status_code=status.HTTP_201_CREATED)
 async def create_room(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    await end_reads(db)
     return await _shown(db, user, await room.create(user.id, user.username))
 
 
 @router.get("/materials", response_model=None)
 async def my_materials(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
-    rows = (await db.execute(
-        select(StudyMaterial).where(StudyMaterial.owner_id == user.id).order_by(StudyMaterial.id.desc())
-    )).scalars().all()
-    return {"materials": [{"id": m.id, "title": m.title, "created_at": m.created_at.isoformat()} for m in rows]}
+    return {"materials": await materials.titles(db, user.id), "max": materials.MAX_MATERIALS}
 
 
 @router.post("/materials", response_model=None, status_code=status.HTTP_201_CREATED)
 async def save_material(payload: MaterialIn, db: AsyncSession = Depends(get_db),
                         user: User = Depends(get_current_user)) -> JsonObject:
     """A session as a lesson in the school format (task 14.1) - the material of the host's club."""
-    steps = payload.lesson.get("steps")
-    if not isinstance(steps, list) or not steps or len(steps) > MAX_STEPS \
-            or len(json.dumps(payload.lesson)) > MAX_LESSON_BYTES:
-        raise ApiError(400, "study_bad_material", max=MAX_STEPS)
-    material = StudyMaterial(owner_id=user.id, title=" ".join(payload.title.split()), lesson=payload.lesson)
-    db.add(material)
+    if not materials.lesson_fits(payload.lesson):
+        raise ApiError(400, "study_bad_material", max=materials.MAX_STEPS)
+    try:
+        material = await materials.save(db, user.id, payload.title, payload.lesson)
+    except DomainError as exc:
+        raise _http(exc) from None
     await db.commit()
-    await db.refresh(material)
     return {"id": material.id, "title": material.title}
+
+
+@router.delete("/materials/{material_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_material(material_id: RowId, db: AsyncSession = Depends(get_db),
+                          user: User = Depends(get_current_user)) -> None:
+    """Deletes the player's own material (task 39.240: the place it frees counts towards MAX_MATERIALS)."""
+    if not await materials.remove(db, user.id, material_id):
+        raise ApiError(404, "study_material_not_found")
+    await db.commit()
 
 
 @router.get("/materials/{material_id}", response_model=None)
@@ -182,6 +194,7 @@ async def poll_room(code: str, response: Response, since: int = Query(0, ge=0, l
                     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject | None:
     """The room state; version unchanged - 204 without a body (participants poll once a second)."""
     try:
+        await end_reads(db)
         data = await room.poll(code, user.id, user.username, since,
                                admit=lambda host_id: _refuse_blocked(db, user, host_id))
     except DomainError as exc:
@@ -196,6 +209,7 @@ async def poll_room(code: str, response: Response, since: int = Query(0, ge=0, l
 async def set_board(code: str, payload: BoardIn, user: User = Depends(get_current_user),
                     db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
+        await end_reads(db)
         return await _shown(db, user, await room.set_board(code, user.id, payload.model_dump()))
     except DomainError as exc:
         raise _http(exc) from None
@@ -226,6 +240,7 @@ async def ask(code: str, payload: QuestionIn, user: User = Depends(get_current_u
             # A child writes no text others read (task 39.62, like the room chat): a move question without a prompt only.
             kid_mode.ensure_not_kid(user, "chat_kid_mode")
         civility.refuse_offensive(payload.prompt, *payload.options)
+        await end_reads(db)
         return await _shown(db, user, await room.ask(code, user.id, payload.model_dump()))
     except DomainError as exc:
         raise _http(exc) from None
@@ -244,6 +259,7 @@ async def answer(code: str, payload: AnswerIn, user: User = Depends(get_current_
 @router.post("/{code}/reveal", response_model=None)
 async def reveal(code: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
+        await end_reads(db)
         return await _shown(db, user, await room.reveal(code, user.id))
     except DomainError as exc:
         raise _http(exc) from None

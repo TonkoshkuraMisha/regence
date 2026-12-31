@@ -169,6 +169,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "study_room_full": "The room is full ({max} players)",
     "study_bad_material": "A lesson needs 1 to {max} steps",
     "study_material_not_found": "Material not found",
+    "study_materials_full": "You keep {max} materials already: delete one to save a new one",
     "team_name_invalid": "A team name must be {min} to {max} characters long",
     "team_name_taken": "This team name is already taken",
     "name_reserved": "A name cannot start with {prefix}",
@@ -371,6 +372,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "club_assignment_invalid": "A homework has 1 to {max} exercises from the site's list",
     "club_assignment_not_found": "There is no such homework",
     "club_due_past": "The due date must be in the future",
+    "club_assignments_daily": "A club gets at most {max} homeworks a day",
     # --- actions in a game (WebSocket) ----------------------------------------------------------------
     "spectate_unavailable": "The game is already over or was not found",
     "session_store_unavailable": "Sign-in is briefly unavailable, please try again in a moment",

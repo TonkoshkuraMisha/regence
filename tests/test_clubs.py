@@ -16,6 +16,7 @@ from src.models.lesson import LessonProgress
 from src.models.social import Block, Notification
 from src.models.user import User
 from src.services import account, club_rules
+from src.services import clubs as clubs_service
 
 API = "/api/v1/clubs"
 
@@ -143,6 +144,36 @@ async def test_limits_and_bad_homework(client, token_user_1, db_session):
     late = client.post(f"{API}/{club['id']}/assignments", headers=_auth(token_user_1),
                        json={"title": "Late", "due_at": past, "items": [{"kind": "theme", "id": "fork"}]})
     assert late.status_code == 400 and late.json()["detail"]["code"] == "club_due_past"
+    # Task 39.242: a date without a timezone is taken as UTC instead of a 500 (naive against the aware clock).
+    naive_past = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)).replace(tzinfo=None).isoformat()
+    naive_late = client.post(f"{API}/{club['id']}/assignments", headers=_auth(token_user_1),
+                             json={"title": "Late", "due_at": naive_past, "items": [{"kind": "theme", "id": "fork"}]})
+    assert naive_late.status_code == 400 and naive_late.json()["detail"]["code"] == "club_due_past"
+    naive_future = (dt.datetime.now(dt.UTC) + dt.timedelta(days=2)).replace(tzinfo=None, microsecond=0)
+    given = client.post(f"{API}/{club['id']}/assignments", headers=_auth(token_user_1),
+                        json={"title": "Next week", "due_at": naive_future.isoformat(),
+                              "items": [{"kind": "theme", "id": "fork"}]})
+    assert given.status_code in (200, 201), given.text
+    assert dt.datetime.fromisoformat(given.json()["due_at"]) == naive_future.replace(tzinfo=dt.UTC)
+
+
+
+async def test_homeworks_are_capped_per_club_and_day(client, token_user_1, monkeypatch):
+    """Task 39.245: each homework notifies every student, so a club gets at most ASSIGNMENTS_PER_DAY in a day."""
+    monkeypatch.setattr(club_rules, "ASSIGNMENTS_PER_DAY", 2)
+    club = _club(client, token_user_1)
+    other = _club(client, token_user_1, "Second club")
+    homework = {"title": "Forks", "items": [{"kind": "theme", "id": "fork"}]}
+    for _ in range(2):
+        assert client.post(f"{API}/{club['id']}/assignments", json=homework, headers=_auth(token_user_1)).status_code == 201
+    third = client.post(f"{API}/{club['id']}/assignments", json=homework, headers=_auth(token_user_1))
+    assert third.status_code == 409
+    assert third.json()["detail"]["code"] == "club_assignments_daily" and third.json()["detail"]["params"] == {"max": 2}
+    assert client.post(f"{API}/{other['id']}/assignments", json=homework,
+                       headers=_auth(token_user_1)).status_code == 201          # the cap is per club
+    # A day later the window has moved on.
+    monkeypatch.setattr(clubs_service, "_now", lambda: dt.datetime.now(dt.UTC) + dt.timedelta(days=1, minutes=1))
+    assert client.post(f"{API}/{club['id']}/assignments", json=homework, headers=_auth(token_user_1)).status_code == 201
     unknown = client.post(f"{API}/{club['id']}/assignments", headers=_auth(token_user_1),
                           json={"title": "Odd", "items": [{"kind": "theme", "id": "not_a_theme"}]})
     assert unknown.json()["detail"]["code"] == "club_assignment_invalid"

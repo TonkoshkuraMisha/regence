@@ -426,6 +426,10 @@ const BOOK_SIZES = {mate_in_1: 180, attack_and_defence: 150, pawn_promotion: 30,
     opening_traps: 63, mate_in_2: 174, tactical_methods: 324, stalemate_rescue: 12, masters_moves: 239, endgame: 148,
     masters_combinations: 120, masterpieces: 11};
 const BOOK_SOLVED = {mate_in_1: 180, attack_and_defence: 41, mate_in_2: 12};
+/** The study lobby (--path /study, task 39.240): the player's club materials, how many of the cap, each deletable. */
+const STUDY_MATERIALS = {materials: [{id: 3, title: 'Sicilian: the Najdorf plans', created_at: '2026-12-30T18:00:00+00:00'},
+    {id: 2, title: 'Rook endings: Lucena and Philidor', created_at: '2026-12-28T18:00:00+00:00'},
+    {id: 1, title: 'Club evening: tactics review', created_at: '2026-12-21T18:00:00+00:00'}], max: 100};
 const PUZZLE_BOOKS = {books: Object.entries(BOOK_SIZES).map(([code, total]) => ({code, total, solved: BOOK_SOLVED[code] ?? 0,
     next: (BOOK_SOLVED[code] ?? 0) >= total ? null : BOOK_SOLVED[code] ?? 0}))};
 const BOOK_TASK = {id: 9101, fen: '4B3/8/4Q3/3NpN2/8/3k4/8/4K3 b - - 0 1', first_move: 'd3e4', rating: 1550,
@@ -453,7 +457,7 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
-        '/puzzles/course/mates': MATE_COURSE, '/puzzles/books': PUZZLE_BOOKS, '/puzzles/books/mate_in_2/12': BOOK_TASK, '/puzzles/me': PUZZLE_PROFILE, '/puzzles/previews': PUZZLE_PREVIEWS, '/puzzles/next': PUZZLE, '/puzzles/daily': PUZZLE, '/themes': THEMES,
+        '/puzzles/course/mates': MATE_COURSE, '/puzzles/books': PUZZLE_BOOKS, '/study/materials': STUDY_MATERIALS, '/puzzles/books/mate_in_2/12': BOOK_TASK, '/puzzles/me': PUZZLE_PROFILE, '/puzzles/previews': PUZZLE_PREVIEWS, '/puzzles/next': PUZZLE, '/puzzles/daily': PUZZLE, '/themes': THEMES,
         '/clubs': MY_CLUBS, '/clubs/catalog': {clubs: []}, '/clubs/7': MY_CLUB, '/clubs/join/WAIT2345': WAITING_PREVIEW,
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},

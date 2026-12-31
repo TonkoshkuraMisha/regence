@@ -146,7 +146,8 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
     "social": ("Notifications, messages, feed, moderation, clubs, teams, study rooms, profiles, achievements", [
         "src/services/notifications.py", "src/services/direct_messages.py", "src/services/feed.py",
         "src/services/attachments.py", "src/services/civility.py", "src/services/moderation*.py",
-        "src/services/league.py", "src/services/study_room.py", "src/services/club*.py", "src/services/web_push.py",
+        "src/services/league.py", "src/services/study_room.py", "src/services/study_materials.py",
+        "src/services/club*.py", "src/services/web_push.py",
         "src/services/contact_rules.py", "src/services/ban_evasion.py", "src/services/achievements.py",
         "src/services/activity.py", "src/services/player_marks.py", "src/services/weekly_summary.py",
         "src/services/head_to_head.py",

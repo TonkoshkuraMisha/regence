@@ -1,6 +1,8 @@
 # --- FILE: tests/test_study_room.py ---
 """Joint analysis (task 17.3): the host's board, version polling, chat, a question with answers, club materials."""
 
+from src.services import study_materials
+
 API = "/api/v1/study"
 AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
 
@@ -58,6 +60,26 @@ def test_chat_and_questions(client, token_user_1, token_user_2):
     assert choice["answers"] == {}                                                 # new question - answers reset
 
 
+def test_a_list_or_dict_where_a_square_goes_is_dropped_and_the_ghost_is_rebuilt(client, token_user_1):
+    """Task 39.241: a list in a square field was hashed and raised TypeError (a 500); a ghost was stored as sent."""
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    board = {"fen": AFTER_E4,
+             "arrows": [{"from": [], "to": "e4"}, {"from": "e2", "to": {"x": 1}}, {"from": "e2", "to": "e4", "color": []}],
+             "highlights": [{"square": ["d5"]}, {"square": "d5", "tone": {}}],
+             "ghost": {"square": "f6", "piece": "bN", "padding": "x" * 50_000}}
+    sent = client.put(f"{API}/{code}/board", json=board, headers=auth(token_user_1))
+    assert sent.status_code == 200, sent.text
+    shown = sent.json()["board"]
+    assert shown["arrows"] == [{"from": "e2", "to": "e4", "color": "green"}]
+    assert shown["highlights"] == [{"square": "d5", "tone": "light"}]
+    assert shown["ghost"] == {"square": "f6", "piece": "bN"}                        # only its two fields are kept
+    for piece in ("wKx", ["wK"], "zz"):
+        board["ghost"] = {"square": "f6", "piece": piece}
+        assert client.put(f"{API}/{code}/board", json=board, headers=auth(token_user_1)).json()["board"]["ghost"] is None
+    board["ghost"] = {"square": [], "piece": "bN"}
+    assert client.put(f"{API}/{code}/board", json=board, headers=auth(token_user_1)).json()["board"]["ghost"] is None
+
+
 def test_missing_room(client, token_user_1):
     assert client.get(f"{API}/nope1234", headers=auth(token_user_1)).status_code == 404
 
@@ -72,6 +94,28 @@ def test_materials(client, token_user_1, token_user_2):
     assert client.get(f"{API}/materials/{saved.json()['id']}", headers=auth(token_user_2)).status_code == 404
     empty = client.post(f"{API}/materials", json={"title": "x", "lesson": {"steps": []}}, headers=auth(token_user_1))
     assert empty.json()["detail"]["code"] == "study_bad_material"
+
+
+def test_materials_are_capped_and_a_delete_frees_a_place(client, monkeypatch, token_user_1, token_user_2):
+    """Task 39.240: an owner keeps at most MAX_MATERIALS; a save past it is 409, the owner's delete frees a place."""
+    monkeypatch.setattr(study_materials, "MAX_MATERIALS", 2)
+    lesson = {"steps": [{"type": "text", "fen": AFTER_E4, "text": {"en": "a", "uk": "a"}}]}
+    ids = [client.post(f"{API}/materials", json={"title": f"L{i}", "lesson": lesson}, headers=auth(token_user_1))
+           .json()["id"] for i in range(2)]
+    full = client.post(f"{API}/materials", json={"title": "L2", "lesson": lesson}, headers=auth(token_user_1))
+    assert full.status_code == 409
+    assert full.json()["detail"] == {"code": "study_materials_full", "message": full.json()["detail"]["message"],
+                                     "params": {"max": 2}}
+    listed = client.get(f"{API}/materials", headers=auth(token_user_1)).json()
+    assert [m["title"] for m in listed["materials"]] == ["L1", "L0"] and listed["max"] == 2
+    assert set(listed["materials"][0]) == {"id", "title", "created_at"}            # never the lesson's JSON
+    assert client.delete(f"{API}/materials/{ids[0]}", headers=auth(token_user_2)).status_code == 404  # not theirs
+    assert client.delete(f"{API}/materials/{ids[0]}", headers=auth(token_user_1)).status_code == 204
+    assert client.delete(f"{API}/materials/{ids[0]}", headers=auth(token_user_1)).status_code == 404  # already gone
+    again = client.post(f"{API}/materials", json={"title": "L2", "lesson": lesson}, headers=auth(token_user_1))
+    assert again.status_code == 201
+    assert client.post(f"{API}/materials", json={"title": "L3", "lesson": lesson},
+                       headers=auth(token_user_2)).status_code == 201       # the cap is per owner
 
 
 async def test_a_child_gets_no_chat_in_any_answer(client, db_session, test_user_2, token_user_1, token_user_2):
@@ -324,3 +368,44 @@ def test_a_host_keeps_at_most_rooms_per_host_rooms(client, token_user_1, token_u
     live = [key for key in redis_module.redis_client.kv if key.startswith("study:") and key.count(":") == 1]
     assert len(live) == study_room.ROOMS_PER_HOST
     assert f"study:{codes[0]}:seen" not in redis_module.redis_client.store
+
+
+async def test_no_room_route_holds_a_database_transaction_across_redis(client, token_user_1, token_user_2, monkeypatch):
+    """
+    Task 39.244 (as the arena chat in 39.236): the room's routes went to Redis - a WATCH/MULTI loop that can retry and
+    sleep - inside the request's open read transaction, so a class answering at once held a pool connection per student.
+    """
+    from src.db.session import get_db
+    from src.main import app
+    from src.services import study_room
+    original = app.dependency_overrides[get_db]
+    opened: list = []
+    seen: list[tuple[str, bool]] = []
+
+    async def tracked():
+        async for session in original():
+            opened.append(session)
+            yield session
+
+    def watched(name):
+        real = getattr(study_room, name)
+
+        async def call(*args, **kwargs):
+            seen.append((name, opened[-1].in_transaction()))
+            return await real(*args, **kwargs)
+        return call
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, tracked)
+    for name in ("create", "host_of", "set_board", "say", "ask", "answer", "reveal", "_present"):
+        monkeypatch.setattr(study_room, name, watched(name))
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    host, student = auth(token_user_1), auth(token_user_2)
+    assert client.get(f"{API}/{code}", headers=student).status_code == 200          # the poll admits the student
+    assert client.put(f"{API}/{code}/board", json={"fen": AFTER_E4}, headers=host).status_code == 200
+    assert client.post(f"{API}/{code}/chat", json={"text": "hello"}, headers=student).status_code == 200
+    assert client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["e7e5"]},
+                       headers=host).status_code == 200
+    assert client.post(f"{API}/{code}/answer", json={"answer": "e7e5"}, headers=student).status_code == 200
+    assert client.post(f"{API}/{code}/reveal", headers=host).status_code == 200
+    assert {name for name, _ in seen} >= {"create", "host_of", "set_board", "say", "ask", "answer", "reveal", "_present"}
+    assert [entry for entry in seen if entry[1]] == []

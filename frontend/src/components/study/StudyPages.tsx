@@ -5,7 +5,7 @@
 // school format (14.1): download JSON or save as a club material. Students see the board (polling every POLL_MS), answer, chat.
 // Data - services/study.ts (/api/v1/study, signed-in only; the room lives in Redis, src/services/study_room.py).
 // Routes /study and /study/:code (App.tsx). Lessons are validated by content/lessons/validate.ts before download and saving.
-// StudyLobby - entry (create a room, enter a code, own materials); StudyRoomPage - the host's and student's room;
+// StudyLobby - entry (create a room, enter a code, own materials with their count and a delete button - task 39.240); StudyRoomPage - the host's and student's room;
 // lessonProblems - lesson format errors (empty - the lesson can be downloaded or saved).
 // A room that is gone or closed by a block with the host (task 39.92) stops the polling and shows the refusal.
 // Layout: the room's board is the main board (board/MainBoardLayout.tsx, task 48.40).
@@ -13,7 +13,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
-import {Download, Eraser, Presentation, Send} from 'lucide-react';
+import {Download, Eraser, Presentation, Send, Trash2} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage, UiError} from '../../services/apiErrors';
@@ -21,7 +21,7 @@ import {getToken} from '../../services/authToken';
 import {MessageReportButton} from '../social/Civility';
 import {playerLabel} from '../PlayerNameLink';
 import {downloadText} from '../../services/pgnExport';
-import {studyApi} from '../../services/study';
+import {isMaterialGone, studyApi} from '../../services/study';
 import {useKidMode} from '../../services/kidMode';
 import type {ArrowColor, StudyBoard, StudyRoom} from '../../services/study';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -84,10 +84,23 @@ export function StudyLobby() {
     const navigate = useNavigate();
     const [code, setCode] = useState('');
     const [materials, setMaterials] = useState<{ id: number; title: string }[]>([]);
+    const [maxMaterials, setMaxMaterials] = useState(0);
     const [error, setError] = useState<UiMessage | null>(null);
     useEffect(() => {
-        if (getToken()) studyApi.materials().then((r) => setMaterials(r?.materials ?? [])).catch(showFailure('common.networkError'));
+        if (getToken()) studyApi.materials().then((r) => {
+            setMaterials(r?.materials ?? []);
+            setMaxMaterials(r?.max ?? 0);
+        }).catch(showFailure('common.networkError'));
     }, []);
+    const [deleting, setDeleting] = useState<number | null>(null);
+    const drop = (id: number) => setMaterials((list) => list.filter((m) => m.id !== id));
+    // A material already gone (a second click, another tab) is what the player asked for: it leaves the list quietly.
+    const remove = (id: number) => {
+        setDeleting(id);
+        return studyApi.deleteMaterial(id).then(() => drop(id))
+            .catch((err) => (isMaterialGone(err) ? drop(id) : setError(errorMessage(err, 'common.networkError'))))
+            .finally(() => setDeleting(null));
+    };
     if (!getToken()) return <div className="w-full max-w-md mx-auto p-4"><GuestNotice text="study.loginRequired"/></div>;
     const create = () => studyApi.create().then((room) => navigate(`/study/${room.code}`))
         .catch((err) => setError(errorMessage(err, 'common.networkError')));
@@ -115,8 +128,24 @@ export function StudyLobby() {
             </div>
             {materials.length > 0 && (
                 <section>
-                    <h2 className="font-bold text-amber-200 mb-1">{t('study.materials')}</h2>
-                    <ul className="text-sm list-disc list-inside">{materials.map((m) => <li key={m.id}>{m.title}</li>)}</ul>
+                    <h2 className="font-bold text-amber-200 mb-1">
+                        {t('study.materials')}{' '}
+                        <span className="text-sm font-normal text-boxwood/85" data-testid="study-materials-count">
+                            {t('study.materialsCount', {n: materials.length, max: maxMaterials})}
+                        </span>
+                    </h2>
+                    <ul className="text-sm list-disc list-inside">{materials.map((m) => (
+                        <li key={m.id}>
+                            {m.title}{' '}
+                            <button type="button" onClick={() => void remove(m.id)} data-testid="study-material-delete"
+                                    disabled={deleting === m.id}
+                                    aria-label={t('study.deleteMaterial', {title: m.title})}
+                                    title={t('study.deleteMaterial', {title: m.title})}
+                                    className="align-middle text-boxwood/85 hover:text-rose-300">
+                                <Trash2 size={13} aria-hidden="true"/>
+                            </button>
+                        </li>
+                    ))}</ul>
                 </section>
             )}
         </div>

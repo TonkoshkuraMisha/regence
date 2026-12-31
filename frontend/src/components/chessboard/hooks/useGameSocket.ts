@@ -55,16 +55,15 @@ import {cloneChessInstance, otherColor, turnColor} from '../boardUtils';
 import {isOwnGamePosition, isResentOfferRefusal, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
-    drawStatusAfterMove, drawStatusAfterSnapshot, matchSnapshotStep,
-    missedGameResult, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
+    clockSyncClocks, drawStatusAfterMove, drawStatusAfterSnapshot, eventClocks, matchSnapshotStep,
+    missedGameResult, moveSoundSan, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
 import {controlFields} from '../../../config/timeControls';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
-import {SEARCH_ENDING_CODES} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
-import {describeGameOver, describeNoShow, hasStatusKey, messageParam, status} from '../status';
+import {describeGameOver, describeNoShow, hasStatusKey, status} from '../status';
 import type {GameStatus} from '../status';
 import {DRAW_OFFER_INCOMING, offerEventPlan} from '../offerEvents';
 import type {OfferEventType, OpponentGone, OpponentGoneFields} from '../offerEvents';
@@ -79,10 +78,11 @@ import {useSocketFallback} from './useSocketFallback';
 export {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock} from './useServerPoll';
 // The claim panel's drop rule, moved to offerEvents.ts (48.13 step 100), kept importable from here for the hook's tests.
 export {opponentGoneOnDrop} from '../offerEvents';
-import {berserkFrom} from '../gameEvents';
+import {berserkFrom, eventForOwnGame, eventForShownGame} from '../gameEvents';
 import type {BerserkState, GameEvent, RatingChange} from '../gameEvents';
 import {matchStart} from '../matchStart';
 import {watchStart} from '../watchStart';
+import {httpJoinEndsSearch, resumesSearch, searchPublishedStatus} from '../searchRules';
 import {isWithdrawnSearch} from './useOwnLobbyChallenge';
 import type {RematchStatus} from '../GameControlsPanel';
 import type {ColorPref} from '../boardUtils';
@@ -421,18 +421,10 @@ export function useGameSocket({
      * Without this check a late game_over of the previous game would end the new one (a rematch),
      * and moves of a game the player was watching before starting their own would land on their board.
      */
-    const isCurrentGameEvent = useCallback((data: GameEvent): boolean => {
-        if (data?.game_id === undefined || data?.game_id === null) return true;
-        const gid = Number(data.game_id);
-        return gid === gameIdRef.current || gid === spectatingRef.current;
-    }, [gameIdRef]);
-
-    /** The event refers to one's own game, not a watched one: draw and rematch offers are not needed by a spectator. */
-    const isOwnGameEvent = useCallback((data: GameEvent): boolean => {
-        if (gameIdRef.current === null) return false;
-        if (data?.game_id === undefined || data?.game_id === null) return true;
-        return Number(data.game_id) === gameIdRef.current;
-    }, [gameIdRef]);
+    // Which game an event is about, read at the moment it arrives (gameEvents.ts: the shown game, the player's own).
+    const isCurrentGameEvent = useCallback((data: GameEvent): boolean =>
+        eventForShownGame(data, gameIdRef.current, spectatingRef.current), [gameIdRef]);
+    const isOwnGameEvent = useCallback((data: GameEvent): boolean => eventForOwnGame(data, gameIdRef.current), [gameIdRef]);
 
     // The move in hand is dropped - an open promotion choice and the premoves - when the game on the board ends or another
     // one takes its place (as Chessboard's own dropMoveInHand does for the player's actions).
@@ -592,8 +584,9 @@ export function useGameSocket({
 
     // The clocks an event carries (a move, the end, berserk), each side only when the event names it (step 68).
     const applyEventClocks = useCallback((data: Pick<SnapshotFields, 'white_time_ms' | 'black_time_ms'>) => {
-        if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
-        if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
+        const clocks = eventClocks(data);
+        if (clocks.white !== undefined) setWhiteTimeMs(clocks.white);
+        if (clocks.black !== undefined) setBlackTimeMs(clocks.black);
     }, [setWhiteTimeMs, setBlackTimeMs]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
@@ -610,13 +603,10 @@ export function useGameSocket({
 
         if (nextGame) {
             const newHistory = nextGame.history({verbose: true});
-            const lastSan = data.san || (newHistory.length > 0 ? newHistory[newHistory.length - 1].san : '');
             showLivePosition(nextGame, newHistory);
-            // On the final move only the outcome (victory/defeat/draw) is played: the sound of the
-            // move itself (for example, "check" on mate) would be a redundant duplicate before the fanfare.
-            if (!data.game_over) {
-                playAudio(resolveMoveSound(lastSan));
-            }
+            // Not on the final move: only the outcome is played then (gameSnapshot.moveSoundSan).
+            const soundSan = moveSoundSan(data, newHistory);
+            if (soundSan !== null) playAudio(resolveMoveSound(soundSan));
 
             // A move answers a draw offer with a refusal (the server withdraws it): the move of the one to whom
             // the offer was made. The offerer's own move does not cancel the offer.
@@ -691,9 +681,10 @@ export function useGameSocket({
         // server has, and the move's snapshot replaces them a moment later.
         const handleClockSync = (data: {game_id?: number; state_version?: number; white_time_ms?: number; black_time_ms?: number}) => {
             if (!isCurrentGameEvent(data) || gameOverResultRef.current) return;
-            if (Number(data.state_version) !== stateVersionRef.current) return;
-            setWhiteTimeMs(Number(data.white_time_ms));
-            setBlackTimeMs(Number(data.black_time_ms));
+            const clocks = clockSyncClocks(data, stateVersionRef.current);
+            if (!clocks) return;
+            setWhiteTimeMs(clocks.white);
+            setBlackTimeMs(clocks.black);
         };
 
         // The server sends connected on every (re)connection. On a drop it removes the player's challenge
@@ -966,7 +957,7 @@ export function useGameSocket({
                     // leaves the search on: the socket's reconnect joins again.
                     const detail = (await res.json().catch(quietFailure('read the refusal of the HTTP join')))?.detail;
                     const code = typeof detail?.code === 'string' ? detail.code : null;
-                    if (code && SEARCH_ENDING_CODES.has(code) && isSearchingRef.current && searchParamsRef.current === terms) {
+                    if (httpJoinEndsSearch(code, {searching: isSearchingRef.current, sameSearch: searchParamsRef.current === terms})) {
                         const message = serverErrorMessage(code, detail.params, detail.message);
                         if (message) setDrawOfferStatus(message);
                         stopSearching();
@@ -996,11 +987,7 @@ export function useGameSocket({
         // The terms are built once: the socket join, its HTTP repeat and the reconnect re-join all send these.
         const terms: SearchTerms = {...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds), rated: ratedChoice};
         startSearching(terms);
-        setDrawOfferStatus(status(ratedChoice ? 'status.challengePublishedRated' : 'status.challengePublishedCasual', {
-            timeControl: effectiveIncSeconds > 0
-                ? messageParam('timeControl.minutesIncrement', {base: effectiveWhiteBaseMinutes, inc: effectiveIncSeconds})
-                : messageParam('timeControl.minutes', {base: effectiveWhiteBaseMinutes}),
-        }));
+        setDrawOfferStatus(searchPublishedStatus(ratedChoice, effectiveWhiteBaseMinutes, effectiveIncSeconds));
 
         // One channel at a time (review 03.12.2026, C-15): the socket when it is open, otherwise HTTP - a queued socket
         // message would be sent again on reconnect and race the HTTP request. A socket can look open while the network
@@ -1038,8 +1025,8 @@ export function useGameSocket({
     }, [stopSearching, setDrawOfferStatus]);
 
     const resumeSearch = useCallback((params: SearchTerms) => {
-        if (isSearchingRef.current || gameIdRef.current) return;
-        if (performance.now() - searchEndedAtRef.current < RESUME_AFTER_CANCEL_MS) return;
+        if (!resumesSearch({searching: isSearchingRef.current, ownGame: Boolean(gameIdRef.current),
+            sinceSearchEndedMs: performance.now() - searchEndedAtRef.current}, RESUME_AFTER_CANCEL_MS)) return;
         // The reconnect re-join (on "connected") uses these, so the challenge keeps its terms.
         startSearching(params);
     }, [gameIdRef, startSearching]);

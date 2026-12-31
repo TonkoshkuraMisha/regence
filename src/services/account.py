@@ -571,8 +571,11 @@ async def _leave_shared(db: AsyncSession, user: User) -> None:
     # The player's own words in reports they filed (the comment) go; the report itself stays (KEPT_TABLES).
     await db.execute(update(Report).where(Report.reporter_id == user.id).values(comment=None))
     # A team still owned by the player (one they did not belong to - the data allows it): it passes to its earliest
-    # member, or goes when nobody is left in it.
-    for team in (await db.execute(select(Team).where(Team.owner_id == user.id))).scalars().all():
+    # member, or goes when nobody is left in it. Each team row is locked first, as league.remove_member does (task 39.238):
+    # a join committing while the team is deleted would otherwise answer success and then lose its membership to the
+    # cascade.
+    for team in (await db.execute(select(Team).where(Team.owner_id == user.id).with_for_update()
+                                  .execution_options(populate_existing=True))).scalars().all():
         heir = (await db.execute(select(TeamMember.user_id).where(TeamMember.team_id == team.id)
                                  .order_by(TeamMember.joined_at, TeamMember.id))).scalars().first()
         if heir is None:
