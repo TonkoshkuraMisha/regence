@@ -428,7 +428,8 @@ services:
     image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
     profiles: ["offsite"]
     # The copy and the daily retention check: scripts/backup/offsite.sh (old files are deleted by the storage's
-    # lifecycle rule, so the key needs no delete right - task 45.20).
+    # lifecycle rule, so the key needs no delete right - task 45.20; a storage without one, Google Drive, is pruned by the
+    # script with BACKUP_OFFSITE_PRUNE=1, owner decision of 31.12.2026).
     entrypoint: ["sh", "/usr/local/bin/offsite.sh"]
     command: ["loop"]
     # Only what offsite.sh and rclone read (cold audit 20.12, task 39.104): its BACKUP_* settings from .env, and the
@@ -438,6 +439,7 @@ services:
       BACKUP_OFFSITE_PATH: ${BACKUP_OFFSITE_PATH:-}
       BACKUP_OFFSITE_INTERVAL_MIN: ${BACKUP_OFFSITE_INTERVAL_MIN:-5}
       BACKUP_OFFSITE_KEEP_DAYS: ${BACKUP_OFFSITE_KEEP_DAYS:-30}
+      BACKUP_OFFSITE_PRUNE: ${BACKUP_OFFSITE_PRUNE:-0}
       BACKUP_ALERT_WEBHOOK_URL: ${BACKUP_ALERT_WEBHOOK_URL:-}
     env_file:
       - path: .env.offsite
