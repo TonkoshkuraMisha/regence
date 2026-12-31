@@ -420,6 +420,17 @@ if (opt.skin) await page.addInitScript((skin) => localStorage.setItem('regence_s
 // A rated puzzle (--path /puzzles --click puzzle-next, task 48.40): an Italian game after the opponent's first move.
 const PUZZLE = {id: 7101, fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R b KQkq - 0 5', first_move: 'd7d6',
     rating: 1460, themes: ['fork'], color: 'white', solution_length: 2};
+// The puzzle books (--path /puzzles/books and /puzzles/books/mate_in_2, task 48.45): the 13 books with sizes of the
+// shipped data/puzzles/books.csv.gz and some progress, and one mate in two of the book, after Black's setup move.
+const BOOK_SIZES = {mate_in_1: 180, attack_and_defence: 150, pawn_promotion: 30, double_attack: 73, mate_threat: 36,
+    opening_traps: 63, mate_in_2: 174, tactical_methods: 324, stalemate_rescue: 12, masters_moves: 239, endgame: 148,
+    masters_combinations: 120, masterpieces: 11};
+const BOOK_SOLVED = {mate_in_1: 180, attack_and_defence: 41, mate_in_2: 12};
+const PUZZLE_BOOKS = {books: Object.entries(BOOK_SIZES).map(([code, total]) => ({code, total, solved: BOOK_SOLVED[code] ?? 0,
+    next: (BOOK_SOLVED[code] ?? 0) >= total ? null : BOOK_SOLVED[code] ?? 0}))};
+const BOOK_TASK = {id: 9101, fen: '4B3/8/4Q3/3NpN2/8/3k4/8/4K3 b - - 0 1', first_move: 'd3e4', rating: 1550,
+    themes: ['mate_in_2'], goal: 'mate', color: 'white', solution_length: 2, book: 'mate_in_2', index: 12, total: 174,
+    solved_before: false};
 // The diagnostic exam (--path '/exam?test=F', task 48.40): the summary and one question of section F - the position of
 // the owner's screenshot of 27.12.2026.
 const EXAM_SUMMARY = {tests: ['F'], results: {}, overall: null, level: null, passed: 0, of: 1};
@@ -442,7 +453,7 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
-        '/puzzles/course/mates': MATE_COURSE, '/puzzles/me': PUZZLE_PROFILE, '/puzzles/previews': PUZZLE_PREVIEWS, '/puzzles/next': PUZZLE, '/puzzles/daily': PUZZLE, '/themes': THEMES,
+        '/puzzles/course/mates': MATE_COURSE, '/puzzles/books': PUZZLE_BOOKS, '/puzzles/books/mate_in_2/12': BOOK_TASK, '/puzzles/me': PUZZLE_PROFILE, '/puzzles/previews': PUZZLE_PREVIEWS, '/puzzles/next': PUZZLE, '/puzzles/daily': PUZZLE, '/themes': THEMES,
         '/clubs': MY_CLUBS, '/clubs/catalog': {clubs: []}, '/clubs/7': MY_CLUB, '/clubs/join/WAIT2345': WAITING_PREVIEW,
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},

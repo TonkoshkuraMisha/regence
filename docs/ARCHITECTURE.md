@@ -161,6 +161,7 @@ covered by a database snapshot: a Redis reset signs everyone out.
 |---|---|---|
 | `data/puzzles/lichess_subset.csv.gz`, `lichess_themes_extra.csv.gz` | A selection of puzzles from the open lichess database (CC0) | `scripts/dev/build_puzzle_subset.py`, `build_theme_extra.py` |
 | `data/puzzles/defense_drills.csv.gz` | Defence exercises | `scripts/dev/build_defense_drills.py` |
+| `data/puzzles/books.csv.gz` | The puzzle books (task 48.45): 1560 positions of a printed chess course in 13 books, source `book`, the book in the tag `book:<code>`; protected positions adapted by the owner's decision (`ATTRIBUTION.md`) | `scripts/dev/build_book_puzzles.py` from the owner's PGN (not in the repository) |
 | `data/drills/seeds.json` | Verified positions for the generator exercises | `scripts/dev/build_drill_seeds.py` |
 | `src/services/data/openings.tsv` | Opening table (CC0) | `scripts/build_openings.py` |
 | `frontend/src/content/openingNamesUk.json` | Ukrainian translations of the opening names' parts (task 54.4) | by hand; `openingNames.test.tsx` checks every name of `openings.tsv` |
@@ -703,7 +704,9 @@ For each section: what it does → files → where the data comes from → how i
   days.
 - **Defence** (`defense_drills.py`), **generator exercises** (`drill_generator.py`, `generated_drills.py` — positions
   are built from a seed and verified by exhaustive search), **mating patterns** (`mate_course.py`, `mate_patterns.py`;
-  the course overview gives each pattern's card the mate of its first demonstration, task 48.31),
+  the course overview gives each pattern's card the mate of its first demonstration, task 48.31), **puzzle books**
+  (`puzzle_books.py`, task 48.45: the 13 books of `data/puzzles/books.csv.gz` in book order with the player's progress,
+  unrated; client `components/puzzles/PuzzleBooks.tsx`),
   **"Guess the master's move"** (`guess.py`, position selection — `guess_selection.py`), **miniatures** and
   **"Recognise the structure"**.
 - **"Plan in this position"** (trainer `position_plan`, 27.9): a prepared set `frontend/src/content/positionPlans.json`

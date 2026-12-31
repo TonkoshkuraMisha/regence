@@ -1,10 +1,10 @@
 # --- FILE: scripts/import_puzzles.py ---
 """
-Loading the puzzle database (task 13.1) from data/puzzles/lichess_subset.csv.gz (with the lichess_themes_extra supplement and
-our own endgame technique endgame_generated) and the defence drills (task 13.6) from data/puzzles/defense_drills.csv.gz
-into the server database. Run after
-migrations at deployment (idempotent: puzzles already loaded are skipped). The catalogue summary
-(src/services/puzzle_stats.py) is rebuilt once at the end when it is marked stale or empty.
+Loading the puzzle database (task 13.1) from data/puzzles/lichess_subset.csv.gz (with the lichess_themes_extra
+supplement, our own endgame technique endgame_generated and the puzzle books books.csv.gz of task 48.45) and the defence
+drills (task 13.6) from data/puzzles/defense_drills.csv.gz into the server database. Run after migrations at deployment
+(idempotent: puzzles already loaded are skipped). The catalogue summary (src/services/puzzle_stats.py) is rebuilt once at
+the end when it is marked stale or empty.
 
     python -m scripts.import_puzzles [--limit N]
 """
@@ -18,6 +18,8 @@ from src.db.session import AsyncSessionLocal
 from src.services import puzzle_stats
 from src.services.defense_drills import import_drills, read_drills
 from src.services.puzzle_import import (
+    BOOK_SOURCE,
+    BOOKS,
     ENDGAME,
     EXTRA,
     GENERATED_SOURCE,
@@ -48,6 +50,9 @@ async def main() -> None:
         if ENDGAME.exists() and not args.limit:  # our own endgame technique (scripts/dev/build_endgame_puzzles.py)
             own_added, own_skipped = await import_rows(db, read_subset(ENDGAME), GENERATED_SOURCE, refresh_summary=False)
             added, skipped = added + own_added, skipped + own_skipped
+        if BOOKS.exists() and not args.limit:  # the puzzle books (scripts/dev/build_book_puzzles.py, task 48.45)
+            book_added, book_skipped = await import_rows(db, read_subset(BOOKS), BOOK_SOURCE, refresh_summary=False)
+            added, skipped = added + book_added, skipped + book_skipped
         retagged = await retag_outdated(db, refresh_summary=False, limit=RETAG_AT_DEPLOY)
         # One rebuild after all steps (task 54.2): a step that changed something marked the summary stale, and so may
         # have an interrupted earlier run or a long load still running; the first deploy after the migration finds it

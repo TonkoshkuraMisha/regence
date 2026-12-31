@@ -267,7 +267,8 @@ succeeded; on another code read `docker compose logs puzzles`, fix the cause and
 
 ### The full open puzzle database (task 54.2)
 
-The deploy loads only the shipped subset (27 thousand puzzles) and re-tags at most `RETAG_AT_DEPLOY` puzzles
+The deploy loads only the shipped files (the subset of 27 thousand puzzles, the own endgame puzzles and the 1560
+puzzles of the books, task 48.45) and re-tags at most `RETAG_AT_DEPLOY` puzzles
 (`scripts/import_puzzles.py`). The full open database (≈6.2 million puzzles, CC0) is loaded by hand, once, at the
 lowest priority: tagging costs ≈4.3 ms of one core per puzzle, so the whole dump takes hours. The load is idempotent and
 resumable, so an interrupted run is simply started again.

@@ -53,7 +53,7 @@ import {getToken} from '../../services/authToken';
 import {requestSignIn} from '../../services/signInRequest';
 import {GuestNotice} from '../GuestNotice';
 import type {Mode} from './puzzleModes';
-import {CardGrid, Section} from '../ui';
+import {Card, CardGrid, Glyph, Section} from '../ui';
 import {quietFailure} from '../../services/failures';
 import {COUNTDOWN_TICK_MS, countdownNow, secondsUntil} from '../../services/countdown';
 import {buttonClasses} from '../ui/Button';
@@ -910,6 +910,13 @@ export default function PuzzlesPage() {
                                 </CardGrid>
                             </Section>
                         ))}
+                        {/* The puzzle books (task 48.45) have their own pages: the card only leads there. */}
+                        {signedIn && (
+                            <Section title={t('puzzleBooks.title')}>
+                                <Card title={t('puzzleBooks.title')} description={t('puzzleBooks.card')} to="/puzzles/books"
+                                      icon={<Glyph name="books" size={24}/>} testId="puzzle-books-link"/>
+                            </Section>
+                        )}
                     </div>
             </div>
 
