@@ -58,6 +58,26 @@ def test_chat_and_questions(client, token_user_1, token_user_2):
     assert choice["answers"] == {}                                                 # new question - answers reset
 
 
+def test_a_list_or_dict_where_a_square_goes_is_dropped_and_the_ghost_is_rebuilt(client, token_user_1):
+    """Task 39.241: a list in a square field was hashed and raised TypeError (a 500); a ghost was stored as sent."""
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    board = {"fen": AFTER_E4,
+             "arrows": [{"from": [], "to": "e4"}, {"from": "e2", "to": {"x": 1}}, {"from": "e2", "to": "e4", "color": []}],
+             "highlights": [{"square": ["d5"]}, {"square": "d5", "tone": {}}],
+             "ghost": {"square": "f6", "piece": "bN", "padding": "x" * 50_000}}
+    sent = client.put(f"{API}/{code}/board", json=board, headers=auth(token_user_1))
+    assert sent.status_code == 200, sent.text
+    shown = sent.json()["board"]
+    assert shown["arrows"] == [{"from": "e2", "to": "e4", "color": "green"}]
+    assert shown["highlights"] == [{"square": "d5", "tone": "light"}]
+    assert shown["ghost"] == {"square": "f6", "piece": "bN"}                        # only its two fields are kept
+    for piece in ("wKx", ["wK"], "zz"):
+        board["ghost"] = {"square": "f6", "piece": piece}
+        assert client.put(f"{API}/{code}/board", json=board, headers=auth(token_user_1)).json()["board"]["ghost"] is None
+    board["ghost"] = {"square": [], "piece": "bN"}
+    assert client.put(f"{API}/{code}/board", json=board, headers=auth(token_user_1)).json()["board"]["ghost"] is None
+
+
 def test_missing_room(client, token_user_1):
     assert client.get(f"{API}/nope1234", headers=auth(token_user_1)).status_code == 404
 
