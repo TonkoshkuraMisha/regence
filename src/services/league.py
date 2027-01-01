@@ -327,8 +327,9 @@ async def table(db: AsyncSession, season: str | None = None) -> JsonObject:
         select(Team.id, Team.name, func.count(TeamMember.id)).join(TeamMember, TeamMember.team_id == Team.id)
         .group_by(Team.id, Team.name)
     )).all()
-    standings = sorted(({"id": tid, "name": name, "members": count, "points": team_points.get(tid, 0)}
-                        for tid, name, count in rows), key=lambda r: (-r["points"], r["name"].lower()))
+    standings: list[JsonObject] = [
+        {"id": tid, "name": name, "members": count, "points": team_points.get(tid, 0)}
+        for tid, name, count in sorted(rows, key=lambda r: (-team_points.get(r[0], 0), r[1].lower()))]
     for place, row in enumerate(standings, 1):
         row["place"] = place
     return {"season": key, "teams": standings}
@@ -344,6 +345,6 @@ async def team_view(db: AsyncSession, team_id: int, season: str | None = None) -
         select(User.id, User.username).join(TeamMember, TeamMember.user_id == User.id)
         .where(TeamMember.team_id == team_id).order_by(User.username)
     )).all()
-    roster = sorted(({"username": name, "points": player_points.get(uid, 0), "owner": uid == team.owner_id}
-                     for uid, name in members), key=lambda m: (-m["points"], m["username"].lower()))
+    roster = [{"username": name, "points": player_points.get(uid, 0), "owner": uid == team.owner_id}
+              for uid, name in sorted(members, key=lambda m: (-player_points.get(m[0], 0), m[1].lower()))]
     return {"id": team.id, "name": team.name, "season": key, "points": team_points.get(team.id, 0), "members": roster}

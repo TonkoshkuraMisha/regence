@@ -41,7 +41,7 @@ EXACT_PICK_LIMIT = 2000
 PIVOT_CANDIDATES = 64
 
 
-async def pick_random[Row](db: AsyncSession, query: Select[tuple[Row]], id_column: InstrumentedAttribute[int],
+async def pick_random[Row](db: AsyncSession, query: Select[Row], id_column: InstrumentedAttribute[int],
                       rng: random.Random | None = None) -> Row | None:
     """A random row of query (the entity it selects), or None when nothing matches. id_column - the table's integer id."""
     rng = rng or _RNG

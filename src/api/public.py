@@ -20,7 +20,6 @@ stable public part is published. It is built once per process from the routes of
 """
 
 from datetime import datetime
-from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
 from fastapi.openapi.utils import get_openapi
@@ -164,7 +163,8 @@ async def player(username: str, db: AsyncSession = Depends(get_db)) -> JsonObjec
     }
 
 
-async def _games(db: AsyncSession, user: User, limit: int, offset: int, rated: bool | None) -> tuple[int, list[Row[Any]]]:
+async def _games(db: AsyncSession, user: User, limit: int, offset: int,
+                 rated: bool | None) -> tuple[int, list[Row[Game, str, bool, str, bool]]]:
     white, black = aliased(User), aliased(User)
     conditions = profile._archive_conditions(user.id)
     if rated is not None:

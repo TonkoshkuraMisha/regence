@@ -18,6 +18,7 @@ week's notification, are skipped, so the task may be repeated safely.
 """
 
 import datetime as dt
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,7 +78,7 @@ async def week_ranking(db: AsyncSession, monday: dt.date) -> list[JsonObject]:
     everyone = (await db.execute(query.order_by(TournamentPlayer.place, User.username))).all()
     best: dict[int, tuple[int, str, int]] = {}
     for uid, username, place in everyone:
-        best.setdefault(uid, (uid, username, place))
+        best.setdefault(uid, (uid, username, cast(int, place)))  # the query keeps only placed rows
     return _ranked(sorted(best.values(), key=lambda row: (row[2], row[1])))
 
 

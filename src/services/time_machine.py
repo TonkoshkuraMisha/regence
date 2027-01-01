@@ -22,6 +22,7 @@ tournaments.create_tournament.
 """
 
 from dataclasses import dataclass
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -448,7 +449,8 @@ async def _history(db: AsyncSession, user_id: int) -> dict[str, JsonObject]:
     )).all()
     history: dict[str, JsonObject] = {}
     for tournament_id, key, status, withdrawn_at, place in rows:
-        item = history.setdefault(key, {"active_id": None, "best_place": None, "played": 0})
+        # The query keeps only rows with an event key.
+        item = history.setdefault(cast(str, key), {"active_id": None, "best_place": None, "played": 0})
         if status == "active" and withdrawn_at is None:
             item["active_id"] = tournament_id
         elif status == "finished" and place is not None and withdrawn_at is None:

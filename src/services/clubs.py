@@ -191,7 +191,7 @@ async def _public(db: AsyncSession, club: Club) -> bool:
     return coach is not None and not kid_mode.is_kid(coach)
 
 
-def _open_students(club_id: int | InstrumentedAttribute[int]) -> Select[tuple[int]]:
+def _open_students(club_id: int | InstrumentedAttribute[int]) -> Select[int]:
     """The SQL count of a club's students with open accounts."""
     return (select(func.count()).select_from(ClubMember).join(User, User.id == ClubMember.user_id)
             .where(ClubMember.club_id == club_id, ClubMember.pending_guardian.is_(False), *account_state.open_account()))

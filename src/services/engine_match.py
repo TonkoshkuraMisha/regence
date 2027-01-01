@@ -304,7 +304,7 @@ async def evaluate_game(db: AsyncSession, game_id: int, report: JsonObject) -> J
     return result
 
 
-def _sweep_window(moment: datetime, grace: timedelta = RETRY_GRACE) -> Select[tuple[int]]:
+def _sweep_window(moment: datetime, grace: timedelta = RETRY_GRACE) -> Select[int]:
     """The games the sweep looks at: rated, completed, not a simulation, between two people, unevaluated, finished between
     RETRY_WINDOW and grace before moment. The caller adds whether the review is stored."""
     white, black = aliased(User), aliased(User)
