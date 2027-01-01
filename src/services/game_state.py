@@ -970,9 +970,9 @@ class GameStateManager:
         Restores the game state hash in Redis from the games table (disconnects, draw and rematch offers are not
         saved); the move list moves_uci is replayed from the stored PGN (recovered_moves_uci, task 42.13). For a
         running game it sets active_games, the check deadline and the players' links anew; for a finished one -- the
-        hash lifetime. All of it in one WATCH/MULTI and only while there is no hash (task 43.11): a restoration that
-        lost the race reads the hash that is there, and one whose row changed meanwhile (an abort or a finish that
-        cleared Redis) starts again from the final row. Returns the state or None if the game is not in the DB or a
+        hash lifetime, the recorded result and termination and the mark DB_RECORDED_FIELD. All of it in one WATCH/MULTI
+        and only while there is no hash (task 43.11): a restoration that lost the race reads the hash that is there, and
+        one whose row changed meanwhile (an abort or a finish that cleared Redis) starts again from the final row. Returns the state or None if the game is not in the DB or a
         failure occurred.
 
         viewer_id - the player whose action asks (owner's review of 11.12.2026): a finished game is brought back only for
@@ -1035,7 +1035,7 @@ class GameStateManager:
                 if status_str != "in_progress" and db_game.finished_at is not None:
                     state["ended_at"] = str(int(as_utc(db_game.finished_at).timestamp() * 1000))
                 # A finished game carries its recorded end and the mark that it is recorded (DB_RECORDED_FIELD).
-                if status_str != "in_progress":
+                if status_str in ("completed", "aborted"):
                     state[DB_RECORDED_FIELD] = "1"
                     if db_game.result:
                         state["result"] = db_game.result
@@ -1147,17 +1147,24 @@ class GameStateManager:
         """
         Removes the game from Redis after the result is written: the state, the command and move logs, the "player in game"
         marks (only while they still name this game - forget_current_game, task 43.3; with the hash already gone there
-        are no players to read, and a stale mark is overwritten by the player's next game), the clock check deadline.
+        are no players to read, and a stale mark is overwritten by the player's next game), the clock check deadline and
+        the reconciliation entry (PENDING_FINISH_KEY) - every caller has recorded the game first.
+
+        The state and the entry go in one MULTI: all or nothing. Taken apart, a failure between them (MaxConnectionsError
+        under the load test of 01.01.2027) left the entry with the state gone; a read then restored the finished game
+        and the reconciliation announced it again (Sentry REGENCE-API-D). A failed MULTI leaves both, and the entry
+        retries the cleanup (review of #1008).
         """
         state = await self.redis.hgetall(self._get_key(game_id))
         if state:
             await self.forget_current_game(state.get("white_id"), game_id)
             await self.forget_current_game(state.get("black_id"), game_id)
-        await self.redis.delete(self._get_key(game_id))
-        await self.redis.delete(f"game:{game_id}:commands")
-        await self.redis.delete(f"game:{game_id}:moves")
-        await self.redis.srem("active_games", str(game_id))
-        await self.redis.zrem(GAME_DEADLINES_KEY, str(game_id))
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.delete(self._get_key(game_id), f"game:{game_id}:commands", f"game:{game_id}:moves")
+            pipe.srem("active_games", str(game_id))
+            pipe.zrem(GAME_DEADLINES_KEY, str(game_id))
+            pipe.zrem(PENDING_FINISH_KEY, str(game_id))
+            await pipe.execute()
 
     async def forget_current_game(self, user_id: object, game_id: int) -> None:
         """
@@ -2044,8 +2051,7 @@ class GameStateManager:
         if db_game.status in (GameStatus.COMPLETED, GameStatus.ABORTED):
             await db.commit()  # release the lock
             # The result is already recorded (a repeated call or reconciliation after a failure between the commit and
-            # the Redis cleanup) -- it is enough to remove the leftover state.
-            await self._mark_finished_in_db(game_id)
+            # the Redis cleanup) -- it is enough to remove the leftover state and its entry (clear_game_state).
             await self.clear_game_state(game_id)
             return {
                 "white_delta": db_game.white_rating_delta or 0,
@@ -2199,10 +2205,9 @@ class GameStateManager:
         # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
         # would take the already-recorded branch and the follow-up (anti-cheat, analysis) would never run. A leftover
         # state stays in the pending registry; the reconciliation clears it through that branch. The registry entry goes
-        # last (review of #1008): taken out before a failed clear, nothing would ever retry the leftover state.
+        # with the state, in one transaction (clear_game_state; review of #1008): never before a failed clear.
         try:
             await self.clear_game_state(game_id)
-            await self._mark_finished_in_db(game_id)
         except Exception:
             logger.exception("Game %s is recorded, but its Redis cleanup failed; the reconciliation will clear it", game_id)
 
@@ -2741,12 +2746,14 @@ class GameStateManager:
     async def _finish_pending_game(self, game_id: int, manager: GameNotifier | None = None) -> str | None:
         """
         Completes one game from the reconciliation registry by its result in Redis and notifies the players.
-        Returns "finished", "aborted" or None if there is nothing to complete (the registry entry was removed).
+        Returns "finished", "aborted" or None if there is nothing to complete (the registry entry was removed) - also
+        for a hash restored from its recorded row (DB_RECORDED_FIELD): the result is in the database already.
         """
         raw = await self.redis.hgetall(self._get_key(game_id))
         status = raw.get("status") if raw else None
         if raw and raw.get(DB_RECORDED_FIELD):
             # Restored from its recorded row: nothing to record and nothing to announce again.
+            logger.info("Game %s is recorded already: its pending finish is dropped", game_id)
             await self.redis.zrem(PENDING_FINISH_KEY, str(game_id))
             return None
 
