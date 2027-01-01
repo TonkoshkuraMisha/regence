@@ -199,7 +199,8 @@ def test_the_example_settings_keep_the_compose_defaults():
                    if line and not line.startswith("#") and "=" in line)
     compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
     for name, value in example.items():
-        if name.endswith("_MEM_LIMIT") or name == "REDIS_MAXMEMORY":
+        # WEB_CONCURRENCY too (task 40.7): the database pool's defaults are sized for the compose default's processes.
+        if name.endswith("_MEM_LIMIT") or name in ("REDIS_MAXMEMORY", "WEB_CONCURRENCY"):
             assert f"${{{name}:-{value}}}" in compose, f"{name}={value} in .env.example differs from the compose default"
 
 

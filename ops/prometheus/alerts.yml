@@ -92,12 +92,12 @@ groups:
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#celerynotifyqueuebacklog"
 
       - alert: RegenceDbPoolNearLimit
-        # Limit - (DB_POOL_SIZE + DB_MAX_OVERFLOW) × WEB_CONCURRENCY = (12 + 8) × 3 = 60 connections; threshold - 80%.
-        expr: regence_db_pool_checked_out > 48
+        # Limit - (DB_POOL_SIZE + DB_MAX_OVERFLOW) × WEB_CONCURRENCY = (10 + 15) × 3 = 75 connections; threshold - 80%.
+        expr: regence_db_pool_checked_out > 60
         for: 5m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} of 60 DB pool connections in use"
+          summary: "{{ $value }} of 75 DB pool connections in use"
           description: "The pool is almost exhausted: look for slow queries or increase DB_POOL_SIZE and max_connections in Postgres."
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencedbpoolnearlimit"
 
