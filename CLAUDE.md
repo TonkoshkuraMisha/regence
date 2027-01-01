@@ -68,7 +68,8 @@ not on any of the three hosts, and its only output is that pull request. At sess
 tasks before anything else; if the latest is older than 24 hours, run the audit by hand (the result goes to GitHub only). Before every pull request, check your own diff against the ten bug classes listed there.
 
 **Finishing a task (mandatory before /clear):**
-1. Rewrite the "▶ Now" block at the start of `ToDo.md` (≤ 15 lines, Ukrainian).
+1. Rewrite the "▶ Now" block at the start of `ToDo.md` (Ukrainian; as long as the handoff needs - no line limit, owner
+   decision of 01.01.2027).
 2. Mark the task `[x]` in `ToDo.md` (keep its header and any "Залишилось" line there) and write the task result as one
    entry into its section of the done-tasks archive `docs/history/todo-done.md`.
 3. Update descriptions: the docstring of the changed module, and, if the behaviour of a section, a setting or the set
