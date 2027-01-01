@@ -114,7 +114,7 @@ async def test_every_accepted_move_has_exactly_one_telemetry_row(real_redis):
             state_manager.process_atomic_move(game_id, WHITE, f"x{round_}", "e2e4", client_facts={"time_taken_ms": 10}),
         )
         accepted = [r for r in results if r["status"] == "success"]
-        rows = await state_manager.read_all_moves(game_id)
+        rows = (await state_manager.read_finished_game(game_id))[1]
         assert len(accepted) == 1 and len(rows) == 1
         assert rows[0]["notation"] == accepted[0]["move_data"]["uci"]
 

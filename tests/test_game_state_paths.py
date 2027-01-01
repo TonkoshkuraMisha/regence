@@ -675,15 +675,15 @@ async def test_recording_a_result_reads_redis_before_the_locks_and_replays_off_t
                                                 int(state["state_version"]))
 
     order: list[str] = []
-    real_hgetall, real_read, real_get = state_manager.redis.hgetall, state_manager.read_all_moves, db_session.get
+    real_hgetall, real_lrange, real_get = state_manager.redis.hgetall, state_manager.redis.lrange, db_session.get
 
     async def hgetall(key):
         order.append("redis")
         return await real_hgetall(key)
 
-    async def read_all_moves(game_id):
+    async def lrange(key, start, end):
         order.append("redis")
-        return await real_read(game_id)
+        return await real_lrange(key, start, end)
 
     async def get(model, ident, **kwargs):
         if kwargs.get("with_for_update"):
@@ -704,7 +704,7 @@ async def test_recording_a_result_reads_redis_before_the_locks_and_replays_off_t
         return real_recorded(*args, **kwargs)
 
     monkeypatch.setattr(state_manager.redis, "hgetall", hgetall)
-    monkeypatch.setattr(state_manager, "read_all_moves", read_all_moves)
+    monkeypatch.setattr(state_manager.redis, "lrange", lrange)
     monkeypatch.setattr(db_session, "get", get)
     monkeypatch.setattr(db_session, "commit", commit)
     monkeypatch.setattr(gs, "recorded_pgn", recorded)
