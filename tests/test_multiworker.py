@@ -222,8 +222,13 @@ async def test_challenge_accepted_once_across_workers(monkeypatch):
     async def account_open(session, user_id):
         return True
 
-    # The closing-account check (task 51.4) reads the database too; the race under test is the challenge's take.
+    async def accounts_open(session, user_ids):
+        return True
+
+    # The closing-account check (task 51.4; both accounts in one query since task 40.7) reads the database too; the race
+    # under test is the challenge's take.
     monkeypatch.setattr(matchmaker, "_account_open", account_open)
+    monkeypatch.setattr(matchmaker, "_accounts_open", accounts_open)
     await matchmaker.join_queue(1, "challenger", 1500, 180000, 0, 0, 3000)
 
     results = await asyncio.gather(

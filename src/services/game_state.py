@@ -2039,8 +2039,8 @@ class GameStateManager:
         processes or loss of the Redis state, the game and player rows are locked
         (SELECT ... FOR UPDATE) and re-read from the DB bypassing the session's identity map, so
         a repeated call will not credit the rating a second time. The locks hold no network I/O and no heavy CPU work
-        on the event loop (task 42.15): the Redis state and the telemetry are read before the first lock, and the replay
-        of the game for its PGN runs in a worker thread.
+        on the event loop (task 42.15): the Redis state and the telemetry are read before the first lock, and the opening
+        code and the replay of the game for its PGN run in a worker thread (task 40.7).
 
         The (result, termination) pair is checked against the outcome registry first (task 35.3): a pair it does not
         allow is a programming error and raises InvalidOutcome before anything is written (the database CHECK is the
@@ -2208,6 +2208,10 @@ class GameStateManager:
             if meta["eco"]:
                 db_game.eco = meta["eco"]
 
+        # The result's own writes are flushed first, outside the events' savepoint: a refusal of them (the ledger's
+        # UNIQUE - the second line against a double rating) must fail the finish as itself, not be logged as "product
+        # event not recorded" (review of task 40.7).
+        await db.flush()
         # Both players' "game finished" in one statement (task 40.7: two savepoints were six round trips under the locks).
         await product_metrics.record_events(
             db, [player.id for player in (white_user, black_user) if not player.is_bot], product_metrics.GAME_FINISHED)

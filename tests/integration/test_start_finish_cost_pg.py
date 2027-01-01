@@ -5,12 +5,13 @@ The load test showed that 200 games starting or finishing together hold the API'
 moves of other games past 50 ms: each start and finish is CPU spent on the loop, and most of it is per statement. These
 tests pin the number of statements of a start by invitation and of a finish by resignation, so a change that adds a round
 trip per player or per move shows here and not in the next load test, and they prove the batched writes on PostgreSQL
-itself: the moves of a game in one bulk INSERT (telemetry rows of two key sets included), both players' "game finished"
-events in one INSERT that skips a row already recorded that day.
+itself: the moves of a game in one bulk INSERT that asks no ids back (telemetry rows of two key sets included), both
+players' "game finished" events in one INSERT that skips a row already recorded that day.
 """
 
 import json
 import os
+from datetime import date
 
 import pytest
 from sqlalchemy import event, func, select
@@ -95,7 +96,10 @@ async def test_a_start_and_a_finish_stay_within_their_statement_budget(pg, real_
     assert len(start.sent) <= START_STATEMENTS_MAX, start.sent
     assert len(finish.sent) <= FINISH_STATEMENTS_MAX, finish.sent
     # One INSERT for all the moves, one for both players' events.
-    assert sum(s.startswith("INSERT INTO moves") for s in finish.sent) == 1
+    (moves_insert,) = [s for s in finish.sent if s.startswith("INSERT INTO moves")]
+    # A bulk INSERT asks nothing back: ORM objects through the unit of work would need their ids (RETURNING) - the
+    # per-object cost task 40.7 removed.
+    assert "RETURNING" not in moves_insert
     assert sum(s.startswith("INSERT INTO product_events") for s in finish.sent) == 1
     assert updates["black_delta"] > 0
     async with pg() as db:
@@ -107,6 +111,7 @@ async def test_a_start_and_a_finish_stay_within_their_statement_budget(pg, real_
 async def test_a_second_game_the_same_day_records_its_finish(pg, real_redis, monkeypatch):
     """The day's events already exist: the INSERT skips them (ON CONFLICT DO NOTHING), the finish itself commits."""
     monkeypatch.setattr("src.services.game_state.AsyncSessionLocal", pg)
+    monkeypatch.setattr(product_metrics, "utc_today", lambda: date(2027, 1, 1))   # both finishes on one day
     white, black = await _players(pg, "day_w", "day_b")
     for _ in range(2):
         game_id = await _start(pg, white, black)
@@ -137,7 +142,7 @@ async def test_telemetry_rows_of_two_key_sets_are_all_written(pg, real_redis, mo
     async with pg() as db:
         await state_manager.finish_game(db, game_id, "0-1", termination="resignation")
     async with pg() as db:
-        moves = (await db.scalars(select(Move).where(Move.game_id == game_id).order_by(Move.move_number))).all()
+        moves = (await db.scalars(select(Move).where(Move.game_id == game_id).order_by(Move.id))).all()
     assert len(moves) == len(OPENING)
     assert moves[0].network_lag_ms == 0 and moves[0].is_premove is False and moves[0].clock_after_ms is None
     assert moves[1].clock_after_ms is not None
