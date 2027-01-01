@@ -278,6 +278,9 @@ def clock_datetime(clock: Clock) -> datetime.datetime:
 # The move itself is safe in Redis; the timeout loop leader catches the copy up (sync_pending_games), and the entry
 # leaves the set only when the database holds the version that Redis holds.
 DB_SYNC_PENDING_KEY = "games:db_sync_pending"
+# The name prefix of a game's copy task (queue_db_copy): the shutdown tells a cancelled copy (queued for the catch-up)
+# from a dropped follow-up (src/main.py).
+DB_COPY_TASK_PREFIX = "db_copy:"
 # How many lagging games one pass of the leader catches up; the rest wait for the next tick (0.5 s).
 DB_SYNC_BATCH = 50
 # The Redis persistence a production server must run with: every write reaches the disk before the reply, so an
@@ -1507,7 +1510,7 @@ class GameStateManager:
         if game_id in self._db_copy_running:
             return
         self._db_copy_running.add(game_id)
-        await self._in_background(self._write_queued_db_copies(game_id), f"db_copy:{game_id}")
+        await self._in_background(self._write_queued_db_copies(game_id), f"{DB_COPY_TASK_PREFIX}{game_id}")
 
     async def _write_queued_db_copies(self, game_id: int) -> None:
         """
