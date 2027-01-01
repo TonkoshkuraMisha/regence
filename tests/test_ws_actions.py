@@ -1017,6 +1017,47 @@ async def test_the_copies_of_a_window_go_in_one_write_newest_first_replaced(monk
     assert writes == [{GID: 2, GID + 1: 1, GID + 2: 5}]
 
 
+async def test_a_copy_cancelled_in_the_window_queues_the_game_for_the_catch_up(monkeypatch):
+    """A shutdown that cancels the copy task while it gathers copies (the common case) sends every game to the catch-up."""
+    from src.services.game_state import DB_SYNC_PENDING_KEY
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    written: list[int] = []
+
+    async def record(db, batch):
+        written.extend(batch)
+
+    monkeypatch.setattr(state_manager, "write_db_copies", record)
+    await state_manager.queue_db_copy(GID, {"state_version": 1})
+    await state_manager.queue_db_copy(GID + 1, {"state_version": 1})
+    await asyncio.sleep(0)   # the task is in its window now, as at a shutdown (settle_followups ran out of time)
+    for task in list(state_manager._followups):
+        task.cancel()
+    await asyncio.gather(*list(state_manager._followups), return_exceptions=True)
+    assert written == []
+    for game_id in (GID, GID + 1):
+        assert await state_manager.redis.zscore(DB_SYNC_PENDING_KEY, str(game_id)) is not None
+    assert not state_manager._db_copy_latest and not state_manager._db_copy_task_on
+
+
+async def test_a_held_row_is_written_again_unless_a_newer_copy_came(monkeypatch):
+    """Review of #1954: a row someone held is skipped and its copy queued for the next batch - not over a newer one."""
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    writes: list[dict[int, int]] = []
+
+    async def hold_first(db, batch):
+        writes.append({game_id: int(res["state_version"]) for game_id, res in batch.items()})
+        if len(writes) == 1:
+            await state_manager.queue_db_copy(GID + 1, {"state_version": 9})   # a newer copy arrives meanwhile
+            return {GID, GID + 1}
+        return set()
+
+    monkeypatch.setattr(state_manager, "write_db_copies", hold_first)
+    await state_manager.queue_db_copy(GID, {"state_version": 1})
+    await state_manager.queue_db_copy(GID + 1, {"state_version": 1})
+    await state_manager.settle_followups()
+    assert writes == [{GID: 1, GID + 1: 1}, {GID + 1: 9, GID: 1}]
+
+
 async def test_a_batch_takes_at_most_its_cap_and_the_rest_follows(monkeypatch):
     from src.services import game_state
     monkeypatch.setattr(state_manager, "followups_inline", False)

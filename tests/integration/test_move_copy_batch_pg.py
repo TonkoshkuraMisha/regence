@@ -2,8 +2,9 @@
 Task 40.7 (load run 10 of 01.01.2027) on a real PostgreSQL: the games-table copies after moves are written in batches
 (game_state.write_db_copies) - one locking read and one executemany update for every game of the batch, not four round
 trips per move. The rules of every copy hold for each row: a finished game and a row with a newer state_version are left
-alone, a field the copy does not carry keeps its value, and two processes writing overlapping batches at once lock the
-rows in id order, so they neither deadlock nor leave an older version on a row.
+alone, a field the copy does not carry keeps its value, a row someone else holds is skipped rather than waited for (the
+batch never holds up a finish, review of #1954), and two processes writing overlapping batches at once never leave an
+older version on a row.
 """
 
 import asyncio
@@ -85,15 +86,52 @@ async def test_a_batch_is_one_read_and_one_update_however_many_games(pg):
     assert versions == [1] * 20
 
 
-async def test_two_processes_overlapping_batches_neither_deadlock_nor_go_back(pg):
+async def test_a_row_someone_holds_is_skipped_not_waited_for(pg):
+    held, free = await _games(pg, 2)
+    async with pg() as finishing:
+        await finishing.execute(select(Game).where(Game.id == held).with_for_update())
+        async with pg() as db:
+            skipped = await asyncio.wait_for(
+                state_manager.write_db_copies(db, {held: _move(3), free: _move(3)}), timeout=2)
+        assert skipped == {held}
+        async with pg() as db:
+            assert (await db.get(Game, free)).state_version == 3   # written while the other row was held
+        await finishing.rollback()
+    async with pg() as db:
+        assert await state_manager.write_db_copies(db, {held: _move(3)}) == set()
+        assert (await db.get(Game, held)).state_version == 3
+
+
+async def test_the_queue_writes_a_held_row_once_it_is_free(pg, monkeypatch):
+    monkeypatch.setattr("src.services.game_state.AsyncSessionLocal", pg)
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    held, free = await _games(pg, 2)
+    async with pg() as holder:
+        await holder.execute(select(Game).where(Game.id == held).with_for_update())
+        await state_manager.queue_db_copy(held, _move(2))
+        await state_manager.queue_db_copy(free, _move(2))
+        await asyncio.sleep(0.5)
+        async with pg() as db:
+            assert (await db.get(Game, free)).state_version == 2
+            assert (await db.get(Game, held)).state_version == 0
+        await holder.rollback()
+    await state_manager.settle_followups()
+    async with pg() as db:
+        assert (await db.get(Game, held)).state_version == 2
+
+
+async def test_two_processes_overlapping_batches_never_go_back(pg):
     game_ids = await _games(pg, 30)
 
     async def batch(version: int, order: list[int]) -> None:
-        async with pg() as db:
-            await state_manager.write_db_copies(db, {game_id: _move(version) for game_id in order})
+        owed = {game_id: _move(version) for game_id in order}
+        while owed:   # rows the other batch held are written again, as the copy task does
+            async with pg() as db:
+                held = await state_manager.write_db_copies(db, owed)
+            owed = {game_id: owed[game_id] for game_id in held}
 
     for _ in range(5):
-        # Two processes with the same games queued in opposite orders: a lock order from the queue could deadlock.
+        # Two processes with the same games queued in opposite orders.
         await asyncio.wait_for(asyncio.gather(batch(7, game_ids), batch(8, list(reversed(game_ids)))), timeout=20)
     async with pg() as db:
         versions = (await db.execute(select(Game.state_version))).scalars().all()

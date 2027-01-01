@@ -296,7 +296,7 @@ DB_COPY_TASK_PREFIX = "db_copy:"
 # second the largest share of the loop's socket writes. The games row may lag Redis by this much more - Redis is the
 # game (ADR-001), the row only restores it.
 DB_COPY_BATCH_WINDOW_S = 0.1
-# At most this many games in one statement; the rest are written right after.
+# At most this many games in one statement; a batch cut at this size is followed by the next one without the window.
 DB_COPY_BATCH_MAX = 200
 # How many lagging games one pass of the leader catches up; the rest wait for the next tick (0.5 s).
 DB_SYNC_BATCH = 50
@@ -1548,17 +1548,28 @@ class GameStateManager:
                 except WatchError:
                     continue
 
-    async def write_db_copies(self, db: AsyncSession, copies: dict[int, JsonObject]) -> None:
+    async def write_db_copies(self, db: AsyncSession, copies: dict[int, JsonObject]) -> set[int]:
         """
         Copies the state after a move of each game (position, move record, version, move order, clocks) into the games
         table in one transaction: from it a game is restored if it disappears from Redis. By the rules of every copy
-        (_write_db_copy): the rows are locked - in id order, so two processes' batches never deadlock - and a row that
-        holds a newer state_version or a finished game is left alone (the finish wrote the final state). The updates go
-        as one executemany statement: four round trips for the whole batch instead of four per move (task 40.7).
+        (_write_db_copy): the row is locked, and a row that holds a newer state_version or a finished game is left alone
+        (the finish wrote the final state). The updates go as one executemany statement: four round trips for the whole
+        batch instead of four per move (task 40.7).
+
+        A row someone else holds is skipped, not waited for (SKIP LOCKED; review of #1954): a batch holding the rows of
+        up to DB_COPY_BATCH_MAX games while it waited for one - a finish holding its game row - would hold up every other
+        finish among them, and could join a lock cycle the single-row copy never could. The lock is FOR NO KEY UPDATE, as
+        finish_game takes on users: an insert of a row that refers to the game (FOR KEY SHARE) does not conflict with it.
+        Returns the ids skipped for a lock; the caller queues them again - a row a finish held is finished by then and
+        is left alone.
         """
         rows = (await db.execute(
             select(Game.id, Game.status, Game.state_version)
-            .where(Game.id.in_(sorted(copies))).order_by(Game.id).with_for_update())).all()
+            .where(Game.id.in_(sorted(copies))).order_by(Game.id)
+            .with_for_update(skip_locked=True, key_share=True))).all()
+        locked_out = set(copies) - {row[0] for row in rows}
+        existing = set((await db.execute(select(Game.id).where(Game.id.in_(sorted(locked_out))))).scalars()) \
+            if locked_out else set()
         params = []
         for game_id, status, row_version in rows:
             res = copies[game_id]
@@ -1594,6 +1605,8 @@ class GameStateManager:
                                            table.c.last_move_at),
             ), params)
         await db.commit()
+        # A game with no row at all is not retried (nothing to copy into), only one whose row was held.
+        return existing
 
     async def queue_db_copy(self, game_id: int, res: JsonObject) -> None:
         """
@@ -1630,18 +1643,26 @@ class GameStateManager:
         from Redis, so the batch in flight and the copies queued behind it are not lost.
         """
         try:
+            backlog = False
             while self._db_copy_latest:
-                if not self.followups_inline:
+                if not self.followups_inline and not backlog:
                     await asyncio.sleep(DB_COPY_BATCH_WINDOW_S)
                 batch = {}
                 for game_id in list(self._db_copy_latest)[:DB_COPY_BATCH_MAX]:
                     batch[game_id] = self._db_copy_latest.pop(game_id)
                 self._db_copy_running = set(batch)
-                await self._write_copy_batch({game_id: res for game_id, (res, _) in batch.items()})
+                held = await self._write_copy_batch({game_id: res for game_id, (res, _) in batch.items()})
                 written_at = time.perf_counter()
-                for _res, queued_at in batch.values():
-                    DB_COPY_SECONDS.observe(written_at - queued_at)
+                for game_id, (res, queued_at) in batch.items():
+                    if game_id not in held:
+                        DB_COPY_SECONDS.observe(written_at - queued_at)
+                    elif game_id not in self._db_copy_latest:
+                        # Its row was held (a finish, a berserk copy): queued again for the next batch, unless a
+                        # newer copy of the game came meanwhile - that one carries all this one had.
+                        self._db_copy_latest[game_id] = (res, queued_at)
                 self._db_copy_running = set()
+                # A backlog beyond one batch is written at once, not after another window.
+                backlog = len(batch) == DB_COPY_BATCH_MAX
         except asyncio.CancelledError:
             owed = set(self._db_copy_latest) | self._db_copy_running
             self._db_copy_latest.clear()
@@ -1654,11 +1675,14 @@ class GameStateManager:
             self._db_copy_running = set()
             self._db_copy_task_on = False
 
-    async def _write_copy_batch(self, copies: dict[int, JsonObject]) -> None:
-        """One batch in its own short session; a failure is logged and its games queued for the catch-up."""
+    async def _write_copy_batch(self, copies: dict[int, JsonObject]) -> set[int]:
+        """
+        One batch in its own short session; returns the games whose row was held (to write again). A failure is logged
+        and its games queued for the catch-up.
+        """
         try:
             async with AsyncSessionLocal() as db:
-                await self.write_db_copies(db, copies)
+                return (await self.write_db_copies(db, copies)) or set()
         except Exception:
             logger.exception("Could not copy games %s to the database after their moves; queued for catch-up",
                              sorted(copies))
@@ -1666,6 +1690,7 @@ class GameStateManager:
                 await self.mark_db_sync_pending(*copies)
             except Exception:
                 logger.exception("Could not queue games %s for the database catch-up", sorted(copies))
+            return set()
 
     async def copy_clock_to_db(self, db: AsyncSession, game_id: int, state: JsonObject) -> bool:
         """
