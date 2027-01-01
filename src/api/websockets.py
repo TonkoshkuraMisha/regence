@@ -1012,26 +1012,6 @@ def _move_payload(ctx: ActionContext, gid: int, command_id: str, res: JsonObject
     }
 
 
-async def _sync_move_to_db(ctx: ActionContext, gid: int, res: JsonObject) -> None:
-    """
-    The copy of the state in the games table after an applied move, written after the move is broadcast. A failure is
-    only logged: the move is durable in Redis and the timeout-loop leader catches the copy up (games:db_sync_pending).
-    """
-    try:
-        await state_manager.sync_authoritative_state_to_db(ctx.db, gid, res)
-    except Exception:
-        logger.exception("Could not sync game %s to the database after a move; queued for catch-up", gid)
-        try:
-            await ctx.db.rollback()
-        except Exception:
-            logger.debug("Rollback after failed sync of game %s also failed", gid)
-        # The move is durable in Redis; the leader copies it to the database (task 35.1, sync_pending_games).
-        try:
-            await state_manager.mark_db_sync_pending(gid)
-        except Exception:
-            logger.exception("Could not queue game %s for the database catch-up", gid)
-
-
 async def _move_ack(game_id: int, command_id: str, viewer_id: int) -> JsonObject | None:
     """
     The move_ack event for a resent move: the command id and the current position of the game - only for one of its
@@ -1096,11 +1076,12 @@ async def _make_move(ctx: ActionContext, data: JsonObject) -> None:
         # The move and its telemetry row are durable in Redis already (ADR-001, task 39.19): the opponent's clock is
         # running, so they get the move before the database copy is written.
         await ctx.broadcast(game, _move_payload(ctx, gid, command_id, res, move_data, game_over=False))
-        await _sync_move_to_db(ctx, gid, res)
+        # The games-table copy is written behind the move (task 40.7): the socket goes on to the player's next message.
+        await state_manager.queue_db_copy(gid, res)
         return
 
-    if move_data:
-        await _sync_move_to_db(ctx, gid, res)
+    # The game-ending move queues no copy (task 40.7, review of #1910): the finish below writes the whole final state from
+    # Redis under the row lock; a copy would only hold a second connection from the pool while it waited for that lock.
 
     # game_over: mate/stalemate/a draw by the rules - or a flag detected on a move attempt.
     game_result, termination = res["result"], res["termination"]
