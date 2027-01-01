@@ -4,7 +4,9 @@ The Redis client - shared by the API and services (redis_client).
 The address is the REDIS_HOST and REDIS_PORT settings. Timeouts are short, retries are few (REDIS_CONNECT_TIMEOUT_S,
 REDIS_SOCKET_TIMEOUT_S, REDIS_RETRIES): when Redis is unavailable a call must quickly return an error and not hold
 login, moves and WebSocket for fifteen seconds. The pool is bounded by REDIS_MAX_CONNECTIONS (redis-py 8's default of 100
-refused moves under a load of 200 games). What exactly is stored in Redis - docs/ARCHITECTURE.md, section 3.
+refused moves under a load of 200 games); the asynchronous client's pool is a blocking one: past the cap a command waits
+up to REDIS_POOL_WAIT_S for a connection to come back, then fails. What exactly is stored in Redis - docs/ARCHITECTURE.md,
+section 3.
 """
 
 from typing import Any
@@ -19,15 +21,22 @@ from redis.retry import Retry as SyncRetry
 from src.core.config import settings
 
 
-def create_redis_client(**overrides: Any) -> redis.Redis:
+def create_redis_client(pool_wait_s: float | None = None, **overrides: Any) -> redis.Redis:
     """
     A Redis client with short timeouts and limited retries.
 
     redis-py 8 by default retries a command 10 times with a growing pause: when Redis is unavailable
     every call hung for ~15 s, and login, moves and WebSocket froze instead of a quick fail-open.
     One immediate retry survives a connection broken after a Redis restart.
+
+    The pool blocks (review of #1903): with all REDIS_MAX_CONNECTIONS in use, redis-py's plain pool refuses the next
+    command at once (MaxConnectionsError), so a burst a moment long failed a player's move; a command now waits up to
+    pool_wait_s (REDIS_POOL_WAIT_S) for a connection to come back, then raises ConnectionError. The client owns its pool
+    (from_pool) and closes it with itself.
     """
-    return redis.Redis(**_options(Retry(NoBackoff(), settings.REDIS_RETRIES), overrides))
+    options = _options(Retry(NoBackoff(), settings.REDIS_RETRIES), overrides)
+    wait = settings.REDIS_POOL_WAIT_S if pool_wait_s is None else pool_wait_s
+    return redis.Redis.from_pool(redis.BlockingConnectionPool(timeout=wait, **options))
 
 
 def create_sync_redis_client(**overrides: Any) -> sync_redis.Redis:

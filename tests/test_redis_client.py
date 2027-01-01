@@ -27,6 +27,15 @@ def test_both_clients_take_the_connection_cap_from_the_setting():
         assert client.connection_pool.max_connections == settings.REDIS_MAX_CONNECTIONS
 
 
+def test_the_async_client_waits_a_moment_for_a_pooled_connection_instead_of_failing():
+    # Review of #1903: the plain pool refuses a command the moment the cap is reached; the API's pool blocks briefly.
+    pool = redis_module.create_redis_client().connection_pool
+    assert isinstance(pool, redis.BlockingConnectionPool)
+    assert pool.timeout == settings.REDIS_POOL_WAIT_S <= 2 * settings.REDIS_SOCKET_TIMEOUT_S
+    assert pool.connection_kwargs["decode_responses"] is True
+    assert pool.connection_kwargs["socket_timeout"] == settings.REDIS_SOCKET_TIMEOUT_S
+
+
 @pytest.mark.serial
 async def test_unreachable_redis_fails_within_a_few_timeouts():
     with socket.socket() as probe:  # guaranteed free port

@@ -119,6 +119,10 @@ class Settings(BaseSettings):
     # tests/test_redis_budget.py keeps every process's cap under Redis's maxclients and the open-file limit
     # (docker-compose.prod.yml, x-backend ulimits).
     REDIS_MAX_CONNECTIONS: int = Field(default=500, gt=0)
+    # How long a command of the asynchronous client waits for a pooled connection when all REDIS_MAX_CONNECTIONS are in
+    # use, seconds (a BlockingConnectionPool, review of #1903): a burst past the cap waits for a connection to come back
+    # instead of failing the move at once; short, like the socket timeouts, so a stuck Redis still fails fast.
+    REDIS_POOL_WAIT_S: float = Field(default=1.0, gt=0)
 
     # Login tokens (JWT, src/core/security.py): the signing key and algorithm.
     SECRET_KEY: str
