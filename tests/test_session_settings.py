@@ -66,6 +66,18 @@ def test_every_session_of_the_tests_takes_productions_options():
     assert "make_session_factory(engine)" in (TESTS / "integration" / "conftest.py").read_text(encoding="utf-8")
 
 
+def test_the_api_engine_times_its_checkouts_with_productions_pool_settings():
+    # Task 40.7 (review): regence_db_pool_get_seconds goes silent if the engine loses its pool class, with every other
+    # test still green - this pins the class and the settings the API runs with.
+    from src.core.config import settings
+    from src.db.session import TimedQueuePool, engine
+
+    pool = engine.sync_engine.pool
+    assert isinstance(pool, TimedQueuePool)
+    assert pool.size() == settings.DB_POOL_SIZE and pool._max_overflow == settings.DB_MAX_OVERFLOW
+    assert pool._pre_ping is True and pool._timeout == settings.DB_POOL_TIMEOUT_S
+
+
 def test_only_the_session_module_and_the_worker_build_session_factories():
     # A factory or an AsyncSession built anywhere else would miss production's options and GuardedSession (39.152).
     builders = sorted(

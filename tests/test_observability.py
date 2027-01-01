@@ -2,6 +2,8 @@
 Observability: Prometheus metrics (HTTP, WS actions, DB pool) and Sentry connection only when a DSN is set.
 """
 
+import asyncio
+
 import pytest
 from prometheus_client import REGISTRY
 from sqlalchemy import text
@@ -11,6 +13,7 @@ from sqlalchemy.pool import AsyncAdaptedQueuePool
 from src.api import websockets as ws_module
 from src.core import observability as obs
 from src.core.config import settings
+from src.db.session import TimedQueuePool
 from src.models.user import User
 from src.services.matchmaker import MatchmakingError
 
@@ -120,6 +123,65 @@ async def test_pool_gauge_follows_checkout_and_checkin(tmp_path):
         assert _sample("regence_db_pool_checked_out") == base
     finally:
         await engine.dispose()
+
+
+async def test_the_pool_counts_each_connection_it_opens(tmp_path):
+    # Task 40.7: overflow connections opened and closed under load show as this counter growing during a load test.
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{(tmp_path / 'opened.db').as_posix()}", poolclass=AsyncAdaptedQueuePool,
+    )
+    obs.instrument_engine(engine)
+    base = _sample("regence_db_connections_opened_total")
+    try:
+        async with engine.connect() as first, engine.connect() as second:
+            await first.execute(text("SELECT 1"))
+            await second.execute(text("SELECT 1"))
+        async with engine.connect() as again:   # back from the pool: no new connection
+            await again.execute(text("SELECT 1"))
+        assert _sample("regence_db_connections_opened_total") == base + 2
+    finally:
+        await engine.dispose()
+
+
+async def test_a_checkout_that_waits_for_a_busy_pool_is_timed(tmp_path):
+    # Task 40.7: the API's pool times everything between asking for a connection and holding one, the wait for a busy
+    # pool included - the wait a slow game start or finish may spend.
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{(tmp_path / 'wait.db').as_posix()}", poolclass=TimedQueuePool,
+        pool_size=1, max_overflow=0, pool_timeout=5,
+    )
+    held_s = 0.2
+    count, total = _sample("regence_db_pool_get_seconds_count"), _sample("regence_db_pool_get_seconds_sum")
+    try:
+        async with engine.connect() as holder:
+            await holder.execute(text("SELECT 1"))
+
+            async def second() -> None:
+                async with engine.connect() as conn:
+                    await conn.execute(text("SELECT 1"))
+
+            waiting = asyncio.create_task(second())
+            await asyncio.sleep(held_s)
+            assert not waiting.done()     # the only connection is held: the second checkout waits
+        await waiting
+        assert _sample("regence_db_pool_get_seconds_count") == count + 2
+        assert _sample("regence_db_pool_get_seconds_sum") - total >= held_s * 0.9
+    finally:
+        await engine.dispose()
+
+
+def test_a_phase_timer_reports_the_time_since_the_previous_lap_once(monkeypatch):
+    moments = iter([10.0, 10.25, 11.0])
+    monkeypatch.setattr(obs.time, "perf_counter", lambda: next(moments))
+    histogram = obs.Histogram("regence_test_phase_seconds", "test phases", ["phase"], registry=None)
+    timer = obs.PhaseTimer(histogram)
+    timer.lap("first")
+    timer.lap("second")
+    assert histogram.labels("first")._sum.get() == 0     # nothing observed before report()
+    timer.report()
+    timer.report()                                        # a second report observes nothing again
+    assert histogram.labels("first")._sum.get() == pytest.approx(0.25)
+    assert histogram.labels("second")._sum.get() == pytest.approx(0.75)
 
 
 @pytest.mark.parametrize("raw, label", [
