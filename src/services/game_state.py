@@ -972,8 +972,8 @@ class GameStateManager:
         running game it sets active_games, the check deadline and the players' links anew; for a finished one -- the
         hash lifetime, the recorded result and termination and the mark DB_RECORDED_FIELD. All of it in one WATCH/MULTI
         and only while there is no hash (task 43.11): a restoration that lost the race reads the hash that is there, and
-        one whose row changed meanwhile (an abort or a finish that cleared Redis) starts again from the final row. Returns the state or None if the game is not in the DB or a
-        failure occurred.
+        one whose row changed meanwhile (an abort or a finish that cleared Redis) starts again from the final row.
+        Returns the state or None if the game is not in the DB or a failure occurred.
 
         viewer_id - the player whose action asks (owner's review of 11.12.2026): a finished game is brought back only for
         its own players, so nobody can fill Redis with old games by naming ids; None - an internal caller, any game. The
