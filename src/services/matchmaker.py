@@ -43,6 +43,7 @@ from src/api/websockets.py.
 """
 
 import asyncio
+import functools
 import hashlib
 import hmac
 import json
@@ -54,6 +55,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 import chess
@@ -65,6 +67,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.observability import GAME_START_PHASE_SECONDS, PhaseTimer
 from src.core.types import JsonObject
 from src.db.redis import delete_hash_if_field_equal, delete_if_equal, hset_if_absent, pexpire_if_equal
 from src.db.session import AsyncSessionLocal, end_reads
@@ -283,6 +286,43 @@ def _odds_start(invite: JsonObject, creator_id: int, white_id: int) -> JsonObjec
     white_ms, black_ms = odds_times(kind, giver, int(invite.get("base_time_ms", 180000)))
     return {"start_fen": odds_fen(kind, giver), "white_time_ms": white_ms, "black_time_ms": black_ms, "kind": kind,
             "hourglass": kind == HOURGLASS, "giver": "white" if giver_white else "black"}
+
+
+
+# The steps of a game's start, timed into regence_game_start_phase_seconds (task 40.7, load run 11): invite - taking a
+# private invitation and its contact checks; reserve - the drain check, both players' start reservations and the
+# not-in-game checks (accept_challenge: up to the take of the challenge); accounts - both accounts read open; queues -
+# both players off the queues and other games' spectator lists; create - the game row and its commit; redis_state - the
+# live state in Redis; notify - match_found to both players. A start refused on the way reports nothing.
+START_PHASES = ("invite", "reserve", "accounts", "queues", "create", "redis_state", "notify")
+_start_phases: ContextVar[PhaseTimer | None] = ContextVar("start_phases", default=None)
+
+
+def _start_lap(phase: str) -> None:
+    """Notes the time since the start's previous step under phase, when a start is being timed."""
+    timer = _start_phases.get()
+    if timer is not None:
+        timer.lap(phase)
+
+
+def _timed_start[**P, R](start: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
+    """
+    Times a start's steps (START_PHASES): the outermost timed call owns the timer and reports it when the start
+    succeeds; a start that calls another (an invitation starts through start_pvp_game) laps into the same timer.
+    """
+    @functools.wraps(start)
+    async def timed(*args: P.args, **kwargs: P.kwargs) -> R:
+        if _start_phases.get() is not None:
+            return await start(*args, **kwargs)
+        timer = PhaseTimer(GAME_START_PHASE_SECONDS)
+        token = _start_phases.set(timer)
+        try:
+            result = await start(*args, **kwargs)
+            timer.report()
+            return result
+        finally:
+            _start_phases.reset(token)
+    return timed
 
 
 class Matchmaker:
@@ -1095,17 +1135,20 @@ class Matchmaker:
         """
         if not await self._accounts_open(session, players):
             raise MatchmakingError("player_not_found")
+        _start_lap("accounts")
         from src.services.connection_manager import manager as ws_manager
         for uid in players:
             await self.leave_queue(uid)
             # The player might have been watching someone else's game: otherwise its moves would keep arriving
             # during their own game.
             await ws_manager.remove_user_from_all_spectating(uid)
+        _start_lap("queues")
 
         created = await create(session, self._state_manager.clock.now_ms())
         if not created:
             return None
         await end_reads(session)
+        _start_lap("create")
         return await self._launch(created, base_time, inc_time, connection_manager, arena)
 
     async def _launch(
@@ -1128,7 +1171,9 @@ class Matchmaker:
             odds_kind=created.get("odds_kind"),
             odds_giver=created.get("odds_giver"),
         )
+        _start_lap("redis_state")
         await self._notify_match_found(connection_manager, created, base_time, inc_time, arena)
+        _start_lap("notify")
         logger.info(
             "Match started: White(%s) vs Black(%s) in game %s",
             created["white_id"], created["black_id"], created["game_id"],
@@ -1191,6 +1236,7 @@ class Matchmaker:
         return await self._launch(created, int(created["base_time_ms"]), int(created["increment_ms"]),
                                   connection_manager, arena)
 
+    @_timed_start
     async def start_pvp_game(
             self,
             white_id: int,
@@ -1226,6 +1272,7 @@ class Matchmaker:
             for uid in (white_id, black_id):
                 is_self = initiator_id is None or uid == int(initiator_id)
                 await self._ensure_not_in_game(uid, is_self=is_self)
+            _start_lap("reserve")
 
             async with self._session(db) as session:
                 started = await self._start_reserved_game(
@@ -1241,6 +1288,7 @@ class Matchmaker:
         finally:
             await self._release_players(token, white_id, black_id)
 
+    @_timed_start
     async def accept_challenge(
             self,
             challenger_id: int,
@@ -1328,6 +1376,7 @@ class Matchmaker:
                 if not await self._account_open(session, c_id):
                     await self.leave_queue(c_id)
                     raise MatchmakingError("challenge_gone")
+                _start_lap("reserve")
 
                 try:
                     started = await self._start_reserved_game(
@@ -1640,6 +1689,7 @@ class Matchmaker:
         except Exception as exc:
             logger.warning("Could not put back the invitation %s after a failed start: %r", code, exc)
 
+    @_timed_start
     async def start_game_from_invite(
             self,
             code: str,
@@ -1685,6 +1735,7 @@ class Matchmaker:
             # the author can still withdraw it.
             await self._put_back_invite(code, accepted["_raw"])
             raise MatchmakingError(closed)
+        _start_lap("invite")
 
         try:
             return await self.start_pvp_game(
