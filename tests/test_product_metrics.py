@@ -34,6 +34,17 @@ async def test_event_is_recorded_once_per_day_and_kind(db_session, test_user_1):
     assert await _count(db_session, kind=pm.PUZZLE_ATTEMPT) == 1
 
 
+async def test_one_insert_records_the_event_for_several_players_once_a_day(db_session, test_user_1, test_user_2):
+    """Task 40.7: a finished game records both players' event in one statement; a repeat the same day is skipped."""
+    await pm.record_event(db_session, test_user_1.id, pm.GAME_FINISHED)        # already there today
+    await pm.record_events(db_session, [test_user_2.id, test_user_1.id], pm.GAME_FINISHED)
+    await pm.record_events(db_session, [test_user_1.id], "made_up_kind")        # not in the list: not recorded
+    await pm.record_events(db_session, [], pm.GAME_FINISHED)                   # nobody: nothing to do
+    await db_session.commit()
+    assert await _count(db_session, kind=pm.GAME_FINISHED) == 2
+    assert await _count(db_session, user_id=test_user_2.id) == 1
+
+
 async def test_registration_is_an_event(client, db_session):
     newcomer = client.post("/api/v1/auth/register", json={"username": "Newcomer", "password": "secret-test-123"})
     assert newcomer.status_code == 201
