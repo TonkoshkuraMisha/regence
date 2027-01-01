@@ -111,6 +111,26 @@ DB_COPY_SECONDS = Histogram(
 DB_COPIES_SUPERSEDED = Counter(
     "regence_db_copies_superseded_total", "Database copies after a move skipped for a newer copy of the same game",
 )
+# Task 40.7 (load run 6 of 01.01.2027): under load the API's event loop idled 73 % of the time while a game's start and
+# finish took a second - they wait, they do not compute. The histogram is the time a request takes to get a database
+# connection (src/db/session.TimedQueuePool.connect: the wait for a free one, opening a new one beyond DB_POOL_SIZE, the
+# pre-ping); the counter - connections opened, so a load test shows whether overflow connections are opened and closed
+# again under load (instrument_engine, the pool's "connect" event).
+DB_POOL_GET_SECONDS = Histogram(
+    "regence_db_pool_get_seconds", "Time to get a database connection from the pool (wait, new connection, pre-ping)",
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
+DB_CONNECTIONS_OPENED = Counter(
+    "regence_db_connections_opened_total", "Database connections the pool opened",
+)
+# The same task: how long each step of recording a game's result takes (game_state._record_finish), so the next load
+# test names the step a slow finish waits in. Phases from a finite set (FINISH_PHASES in game_state): the Redis reads,
+# the game row's lock (the connection and a lock wait included), the players' locks, the writes, the commit, the Redis
+# cleanup.
+GAME_FINISH_PHASE_SECONDS = Histogram(
+    "regence_game_finish_phase_seconds", "Time of each step of recording a game's result", ["phase"],
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
 # The engine budget (task 23.3): "CPU per active player per day" =
 #   increase(regence_engine_seconds_total[1d]) / regence_active_players_today (at the end of a UTC day).
 # Engine time is counted by the pool itself (src/services/engine_pool.py), players per day - by a HyperLogLog in Redis.
@@ -429,12 +449,39 @@ async def http_metrics_middleware(
 
 
 def instrument_engine(engine: AsyncEngine | Engine) -> None:
-    """The counter of busy pool connections by the checkout/checkin events of the SQLAlchemy engine."""
+    """The counter of busy pool connections by the checkout/checkin events of the SQLAlchemy engine, and the counter of
+    connections the pool opens by its connect event (task 40.7)."""
     from sqlalchemy import event
 
     sync_engine = getattr(engine, "sync_engine", engine)
     event.listen(sync_engine, "checkout", lambda *_: DB_POOL_CHECKED_OUT.inc())
     event.listen(sync_engine, "checkin", lambda *_: DB_POOL_CHECKED_OUT.dec())
+    event.listen(sync_engine, "connect", lambda *_: DB_CONNECTIONS_OPENED.inc())
+
+
+class PhaseTimer:
+    """
+    Times consecutive steps of one piece of work into a histogram labelled by phase (task 40.7): each lap notes the time
+    since the previous lap (or since the timer was made), and report() observes the noted laps - so work that turns out
+    to do nothing (a finish already recorded) reports none. The caller names the phases from a finite set.
+    """
+
+    def __init__(self, histogram: Histogram) -> None:
+        self._histogram = histogram
+        self._last = time.perf_counter()
+        self._laps: list[tuple[str, float]] = []
+
+    def lap(self, phase: str) -> None:
+        """Notes the time since the last lap under this phase and starts the next one."""
+        now = time.perf_counter()
+        self._laps.append((phase, now - self._last))
+        self._last = now
+
+    def report(self) -> None:
+        """Observes every noted lap in the histogram, once."""
+        for phase, seconds in self._laps:
+            self._histogram.labels(phase).observe(seconds)
+        self._laps.clear()
 
 
 # --- Sentry -------------------------------------------------------------------------------------

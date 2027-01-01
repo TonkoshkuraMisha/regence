@@ -8,6 +8,7 @@ rule have their own reasons, and repetitions are found from the UCI move list ev
 
 import chess
 import pytest
+from prometheus_client import REGISTRY
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -102,6 +103,25 @@ async def test_finish_game_writes_a_legacy_spelling_as_the_registry_code(db_sess
     await state_manager.finish_game(db_session, game.id, "1/2-1/2", termination="agreement")
     await db_session.refresh(game)
     assert (game.result, game.termination) == ("1/2-1/2", "draw_agreement")
+
+
+FINISH_PHASES = ("redis_read", "game_lock", "player_locks", "writes", "commit", "cleanup")
+
+
+def _phase_counts() -> dict[str, float]:
+    return {phase: REGISTRY.get_sample_value("regence_game_finish_phase_seconds_count", {"phase": phase}) or 0.0
+            for phase in FINISH_PHASES}
+
+
+async def test_a_recorded_finish_times_each_of_its_phases_once(db_session, no_celery_publish):
+    # Task 40.7: every step of recording a result is timed, so a load test names the step a slow finish waits in; a
+    # repeated call records nothing and times nothing.
+    game = await _game(db_session)
+    before = _phase_counts()
+    await state_manager.finish_game(db_session, game.id, "1-0", termination="resignation")
+    assert _phase_counts() == {phase: count + 1 for phase, count in before.items()}
+    await state_manager.finish_game(db_session, game.id, "1-0", termination="resignation")
+    assert _phase_counts() == {phase: count + 1 for phase, count in before.items()}
 
 
 async def test_the_database_check_refuses_a_decisive_result_with_a_draw_reason(db_session):

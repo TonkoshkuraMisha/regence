@@ -738,6 +738,9 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_ws_actions_total{action,outcome}` | WS actions: `ok`, `ignored`, `rejected`, `error`, `rate_limited` |
 | `regence_ws_action_seconds{action}`        | processing time; `action="make_move"` — move latency        |
 | `regence_db_pool_checked_out`              | busy DB pool connections (the limit is `DB_POOL_SIZE + DB_MAX_OVERFLOW` per process) |
+| `regence_db_pool_get_seconds`              | time to get a DB connection from the pool: the wait for a free one, opening a new one, the pre-ping (task 40.7) |
+| `regence_db_connections_opened_total`      | DB connections the pool opened; growth under load means overflow connections are opened and closed again |
+| `regence_game_finish_phase_seconds{phase}` | each step of recording a result: `redis_read`, `game_lock`, `player_locks`, `writes`, `commit`, `cleanup` (task 40.7) |
 | `regence_http_requests_total`, `regence_http_request_seconds` | HTTP by route template and status    |
 | `regence_games_finished_total{termination}`| finished games                                              |
 | `regence_timeout_check_failures_total`     | failures of the flag and no-show checks (should be about zero) |
@@ -1026,6 +1029,12 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
 - The cleanup ran 30 s after run 4, while the analysis worker was still on a test game: its personal puzzles then
   pointed at a deleted player (Sentry REGENCE-API-H, one event; the same race as REGENCE-API-E after runs 1-3). Real
   accounts are anonymised, never deleted, so only the test's cleanup can do this: wait for an idle worker first.
+- Run 5, after 0.20.6 (less CPU at a start and a finish, #1934): no improvement - moves within 50 ms 76.8 % (run 4:
+  79.7 %), event-loop wake-ups within 20 ms 88.7 %, `accept_invite` 610 ms and `resign` 1.18 s on average.
+- Run 6, the same load under py-spy 0.4.4 on the host (both API processes, 200 samples/s): py-spy itself slowed the
+  API about 15 times, so only the profile's shape counts. The event loop was busy 26.6 % of the time: a start and a
+  finish wait, they do not compute; `regence_db_pool_checked_out` reached 28. Hence the pool and finish-phase metrics
+  above; the next run reads them (`regence_db_pool_get_seconds`, `regence_game_finish_phase_seconds`).
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.
