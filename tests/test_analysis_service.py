@@ -199,6 +199,17 @@ async def test_analyze_position_with_engine_and_fallbacks(monkeypatch):
     assert static["best_move"] is None
 
 
+@pytest.mark.parametrize("null_move", ["0000", "--", "Z0"])
+async def test_a_null_move_ends_the_list_like_an_unreadable_one(monkeypatch, null_move):
+    """
+    Cold audit 01.01.2027 (task 39.249): python-chess plays a null move, so the engine could get a position where the
+    side not to move is in check, sent as a bare FEN without its history. A null move ends the list instead.
+    """
+    _use_engine(monkeypatch, _FakeEngine(as_list=True))
+    result = await analysis_service.analyze_position(None, ["e4", null_move, "e5"])
+    assert result["fen"].split()[:2] == ["rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR", "b"]
+
+
 async def test_full_game_analysis_cache_and_save_failure(db_session, test_user_1, test_user_2, monkeypatch, caplog):
     monkeypatch.setattr(module, "resolve_stockfish_path", lambda *a, **k: None)
     with pytest.raises(GameDataNotFoundError):
