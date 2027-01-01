@@ -7,8 +7,12 @@ slow or unavailable broker it hung the whole worker: moves, clocks and all WebSo
 while kombu tried to connect (about 4 s for every finished game).
 
 Here the publishing:
-* goes in a thread of the network pool (src/core/executors.run_network, task 43.9)
-  and is not awaited by the caller - the game result is broadcast at once;
+* goes in a thread of the network pool (src/core/executors.run_network, task 43.9); the reviews and simulations are
+  not awaited by their callers (the game result is broadcast at once), a letter and a Web Push are (one quick
+  publish, and the end of a Celery task would drop an unfinished background one);
+* is timed from the moment its thread starts (_publish, task 39.250): the wait for a free thread of the pool, shared
+  with direct SMTP and pushes, is not the broker's slowness - counted in the timeout, a busy pool passed for a broker
+  outage and paused every publish for CELERY_BROKER_COOLDOWN_S;
 * has no publish retries and uses a short connection timeout (see celery_app) so that the thread
   does not hang for long;
 * after a broker failure (a refused or lost connection, a timeout - BROKER_DOWN_ERRORS) is skipped for
@@ -25,6 +29,7 @@ Settings: CELERY_PUBLISH_TIMEOUT_S, CELERY_BROKER_COOLDOWN_S (src/core/config.py
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
 
 import redis
@@ -47,15 +52,58 @@ logger = logging.getLogger(__name__)
 # Moment (time.monotonic) until which publishing is skipped after a broker failure; shared by all kinds of tasks.
 _broker_down_until = 0.0
 # What a publish raises when the broker itself is unreachable or too slow (task 39.98): kombu wraps a refused or lost
-# connection in OperationalError, the publish timeout is a TimeoutError, a socket failure an OSError. Only these pause
-# publishing; any other failure (a payload that cannot be encoded, a bug) concerns one task, and pausing for it stopped
-# every review, simulation and import for CELERY_BROKER_COOLDOWN_S.
+# connection in OperationalError, a publish that outlives its timeout is PublishStillRunning, a socket failure an
+# OSError. Only these pause publishing; any other failure (a payload that cannot be encoded, a bug) concerns one task,
+# and pausing for it stopped every review, simulation and import for CELERY_BROKER_COOLDOWN_S.
 # A replica promoted during a failover answers writes with ReadOnlyError until it is a primary: the broker is down too.
+class PublishStillRunning(Exception):
+    """
+    A publish whose thread started but did not finish within CELERY_PUBLISH_TIMEOUT_S: the broker is slow. The thread is
+    not stopped and may still publish (task 39.250) - `job` is its future, for a caller that must know the outcome.
+    """
+
+    def __init__(self, job: asyncio.Future[None]) -> None:
+        super().__init__("the publish is still running")
+        self.job = job
+
+
 BROKER_DOWN_ERRORS: tuple[type[Exception], ...] = (
-    OperationalError, OSError, redis.ConnectionError, redis.TimeoutError, redis.ReadOnlyError,
+    OperationalError, OSError, redis.ConnectionError, redis.TimeoutError, redis.ReadOnlyError, PublishStillRunning,
 )
+# How much longer a letter waits for the real outcome of a publish that outlived CELERY_PUBLISH_TIMEOUT_S, seconds (task
+# 39.250): sent directly at once, it arrived twice when the slow publish went through after all. Past this wait the
+# outcome is still unknown and the letter goes directly (a possible second copy beats a lost one-time link).
+MAIL_OUTCOME_WAIT_S = 10.0
 # Strong references to background tasks: without them the event loop may collect a task before it finishes.
 _background_tasks: set[asyncio.Task[Any]] = set()
+
+
+async def _publish(func: Callable[..., None], *args: Any) -> None:
+    """
+    Runs a synchronous publish in a thread of the network pool and waits for it: without a limit while it waits for a
+    free thread (that is the pool's queue, not the broker), then up to CELERY_PUBLISH_TIMEOUT_S from the moment the
+    thread starts. Past that raises PublishStillRunning; the thread's own failure is raised as is.
+    """
+    loop = asyncio.get_running_loop()
+    started: asyncio.Future[None] = loop.create_future()
+
+    def mark_started() -> None:
+        if not started.done():
+            started.set_result(None)
+
+    def run() -> None:
+        loop.call_soon_threadsafe(mark_started)
+        func(*args)
+
+    job = asyncio.ensure_future(run_network(run))
+    job.add_done_callback(lambda done: done.cancelled() or done.exception())  # retrieved even when nobody awaits it
+    await asyncio.wait({started, job}, return_when=asyncio.FIRST_COMPLETED)
+    try:
+        await asyncio.wait_for(asyncio.shield(job), timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
+    except TimeoutError:
+        if job.done():
+            raise  # the publish itself raised a socket timeout: a finished failure, not a slow one
+        raise PublishStillRunning(job) from None
 
 
 def _pause_if_broker_down(exc: Exception) -> None:
@@ -81,14 +129,11 @@ async def schedule_game_analysis(game_id: int) -> bool:
         return False
 
     try:
-        await asyncio.wait_for(
-            run_network(_publish_analysis, game_id),
-            timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
-        )
+        await _publish(_publish_analysis, game_id)
         return True
     except SoftTimeLimitExceeded:
         raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
-    except Exception as exc:  # including asyncio.TimeoutError
+    except Exception as exc:  # including PublishStillRunning
         _pause_if_broker_down(exc)
         logger.error(
             "Could not schedule analysis task for game %s (%s)", game_id, exc.__class__.__name__,
@@ -117,12 +162,11 @@ async def schedule_web_push(user_id: int, notification: JsonObject) -> bool:
     if time.monotonic() < _broker_down_until:
         return False
     try:
-        await asyncio.wait_for(run_network(_publish_web_push, user_id, notification),
-                               timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
+        await _publish(_publish_web_push, user_id, notification)
         return True
     except SoftTimeLimitExceeded:
         raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
-    except Exception as exc:  # including asyncio.TimeoutError
+    except Exception as exc:  # including PublishStillRunning
         _pause_if_broker_down(exc)
         logger.error("Could not schedule a web push for user %s (%s)", user_id, exc.__class__.__name__)
         return False
@@ -149,9 +193,7 @@ async def schedule_tournament_simulations(tournament_game_ids: list[int]) -> int
         if time.monotonic() < _broker_down_until:
             break
         try:
-            await asyncio.wait_for(
-                run_network(_publish_simulation, game_id), timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
-            )
+            await _publish(_publish_simulation, game_id)
             published += 1
         except SoftTimeLimitExceeded:
             raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
@@ -186,9 +228,7 @@ async def schedule_imported_analyses(imported_ids: list[int]) -> int:
         if time.monotonic() < _broker_down_until:
             break
         try:
-            await asyncio.wait_for(
-                run_network(_publish_imported_analysis, imported_id), timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
-            )
+            await _publish(_publish_imported_analysis, imported_id)
             published += 1
         except SoftTimeLimitExceeded:
             raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
@@ -219,16 +259,29 @@ def _publish_mail(to: str, subject: str, body: str) -> None:
 
 
 async def schedule_mail(to: str, subject: str, body: str) -> bool:
-    """Queues a letter for the worker (task 41.1). Awaited by the caller; False - not published (send it directly)."""
+    """
+    Queues a letter for the worker (task 41.1). Awaited by the caller; False - not published (send it directly). A slow
+    publish is waited for up to MAIL_OUTCOME_WAIT_S more (task 39.250): its thread may still publish, and a letter sent
+    directly meanwhile arrived twice.
+    """
     if time.monotonic() < _broker_down_until:
         return False
     try:
-        await asyncio.wait_for(run_network(_publish_mail, to, subject, body),
-                               timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
+        await _publish(_publish_mail, to, subject, body)
         return True
     except SoftTimeLimitExceeded:
         raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
-    except Exception as exc:  # including asyncio.TimeoutError
+    except PublishStillRunning as slow:
+        _pause_if_broker_down(slow)
+        try:
+            await asyncio.wait_for(asyncio.shield(slow.job), timeout=MAIL_OUTCOME_WAIT_S)
+            return True
+        except Exception as exc:
+            unknown = not slow.job.done()
+            logger.error("A slow letter publish %s; it goes directly%s", "did not finish" if unknown else "failed",
+                         " (it may arrive twice)" if unknown else "", exc_info=None if unknown else exc)
+            return False
+    except Exception as exc:
         _pause_if_broker_down(exc)
         logger.error("Could not queue a letter (%s); it goes directly", exc.__class__.__name__)
         return False
