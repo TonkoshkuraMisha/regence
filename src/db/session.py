@@ -2,8 +2,8 @@
 The PostgreSQL connection: the asynchronous SQLAlchemy engine and the session factory.
 
 The database address is assembled from the POSTGRES_* settings (settings.async_database_url), the pool size - DB_POOL_SIZE and
-DB_MAX_OVERFLOW per API process, and every connection gets the session limits of server_settings (task 43.6). Two ways to
-get a session:
+DB_MAX_OVERFLOW per API process, and every connection gets the session limits of server_settings (task 43.6). The pool
+(TimedQueuePool) times every checkout for the regence_db_pool_get_seconds metric (task 40.7). Two ways to get a session:
 
 * get_db - a FastAPI dependency for an HTTP request: the session lives until the end of the request;
 * get_session_factory - a factory for long-lived connections (WebSocket): the handler opens a short session per
@@ -17,14 +17,16 @@ tells the API at start whether it runs as the owner of the tables instead of the
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator, Iterator
 
 from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import AsyncAdaptedQueuePool, PoolProxiedConnection
 
 from src.core.config import settings
-from src.core.observability import instrument_engine
+from src.core.observability import DB_POOL_GET_SECONDS, instrument_engine
 from src.db.reread_guard import GuardedSession, log_dropped_changes
 from src.models.base import Base
 
@@ -82,13 +84,34 @@ def db_busy(exc: BaseException) -> bool:
     return _sqlstate_in(exc, BUSY_SQLSTATES)
 
 
+class TimedQueuePool(AsyncAdaptedQueuePool):
+    """
+    The API's connection pool, timing every checkout into regence_db_pool_get_seconds (task 40.7): the wait for a free
+    connection, opening a new one when none is free, and the pre-ping - everything between asking for a connection and
+    holding one (the event loop's lag at each await inside counts too, so it is not pure queue wait). A load test then
+    shows whether a slow game start or finish waits for the pool. A checkout that fails
+    (pool_timeout, a refused connection) is timed too: that wait was real. SQLAlchemy has no event before a checkout
+    waits, so the public Pool.connect is wrapped.
+    """
+
+    def connect(self) -> PoolProxiedConnection:
+        """A connection from the pool, as AsyncAdaptedQueuePool gives it, with the time it took observed."""
+        started = time.perf_counter()
+        try:
+            return super().connect()
+        finally:
+            DB_POOL_GET_SECONDS.observe(time.perf_counter() - started)
+
+
 # The engine - one per API process. pool_timeout - how long a request waits for a free connection (DB_POOL_TIMEOUT_S);
 # pool_pre_ping checks the connection before handing it out so that after a PostgreSQL restart requests do not fail on
-# broken connections. instrument_engine counts busy connections for the regence_db_pool_checked_out metric.
+# broken connections. instrument_engine counts busy and opened connections (regence_db_pool_checked_out,
+# regence_db_connections_opened_total); TimedQueuePool times every checkout.
 engine = create_async_engine(
     settings.async_database_url,
     echo=False,
     future=True,
+    poolclass=TimedQueuePool,
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
     pool_timeout=settings.DB_POOL_TIMEOUT_S,
