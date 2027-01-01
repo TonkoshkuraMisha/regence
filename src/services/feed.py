@@ -84,7 +84,7 @@ def _visible(viewer: User | None) -> ColumnElement[bool]:
     return or_(public, Post.author_id == viewer.id)
 
 
-def _not_deleted_author() -> Select[tuple[int]]:
+def _not_deleted_author() -> Select[int]:
     """Authors whose posts others see: open accounts not in kid mode (a kid's posts stay with the kid)."""
     return select(User.id).where(*account_state.open_account(), User.kid_mode.is_(False))
 
@@ -115,7 +115,7 @@ async def create(db: AsyncSession, author: User, body: str | None, attachment: t
     return (await _views(db, [post], author))[0]
 
 
-async def _page(db: AsyncSession, query: Select[tuple[Post]], viewer: User | None,
+async def _page(db: AsyncSession, query: Select[Post], viewer: User | None,
                 before_id: int | None) -> list[JsonObject]:
     """A feed page: PAGE posts visible to the viewer, newest first; before_id -- posts older than this."""
     if before_id:

@@ -117,7 +117,7 @@ async def trainers(db: AsyncSession, user_id: int) -> list[JsonObject]:
             for trainer, attempts, best, level in rows]
 
 
-def openings_query(user_id: int) -> Select[tuple[bool, bool, int]]:
+def openings_query(user_id: int) -> Select[bool, bool, int]:
     """
     The player's repertoire cards counted by state: (is new, is learned, count). Learned - the interval reached
     repertoire_drill.LEARNED_DAYS, the same rule as repertoire_drill.status. The two state columns are grouped by their

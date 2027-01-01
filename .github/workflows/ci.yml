@@ -465,6 +465,23 @@ jobs:
           test -f "$dump" && test -f "$new_base/base.tar.gz" && test -f offsite-remote/not-a-backup.txt
           sudo rm offsite-remote/not-a-backup.txt
           $offsite check
+          # A server clock that jumped ahead (TD-53): the backups made on it are fresh, every older file looks old - pruning
+          # must refuse rather than keep only the newest backups.
+          for d in 02 03 04; do sudo cp "$dump" "offsite-remote/regence_199901${d}_000000.dump"; done
+          sudo find offsite-remote -type f -exec touch -d '40 days ago' {} +
+          sudo touch "$dump" "$new_base/base.tar.gz"
+          if $offsite_prune prune > prune.log 2>&1; then cat prune.log; echo "pruning emptied the copy after a clock jump"; exit 1; fi
+          cat prune.log
+          grep -q "more than 50%: nothing was pruned" prune.log   # refused by the share guard, not for another reason
+          test -f offsite-remote/regence_19990102_000000.dump
+          # The override the operator runs by hand after a deliberate pause: the old files go.
+          docker compose -f docker-compose.prod.yml --profile offsite run --rm --no-deps -e BACKUP_OFFSITE_PATH=/remote -e BACKUP_OFFSITE_PRUNE=1 -e BACKUP_OFFSITE_PRUNE_MAX_PCT=100 -v $PWD/offsite-remote:/remote backup-offsite prune
+          if [ -e offsite-remote/regence_19990102_000000.dump ]; then echo "the override pruned nothing"; exit 1; fi
+          test -f "$dump" && test -f "$new_base/base.tar.gz"
+          # A file dated ahead of the clock (a clock set back after running ahead): pruning refuses.
+          sudo touch -d '3 days' "$dump"
+          if $offsite_prune prune > prune.log 2>&1; then cat prune.log; echo "pruning ran with a future-dated file"; exit 1; fi
+          grep -q "dated after" prune.log
 
       # A running arena for the arena E2E scenario (frontend/e2e/social-arena.e2e.ts): the schedule may not put
       # an arena in place for the duration of the run, so we create a one-off one and pass its number to the scenario.

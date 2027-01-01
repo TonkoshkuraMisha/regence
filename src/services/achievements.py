@@ -7,7 +7,9 @@ its date (user_achievements) and is never lost afterwards. Texts live in the cli
 The club title is based on the best rating across categories, after TITLE_MIN_GAMES rated games (otherwise "club newcomer").
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -109,7 +111,7 @@ async def _metrics(db: AsyncSession, user: User) -> dict[str, int]:
         Tournament, Tournament.id == TournamentPlayer.tournament_id).where(
         TournamentPlayer.user_id == user.id, Tournament.status == "finished", Tournament.withdrawn_at.is_(None),
         TournamentPlayer.place.is_not(None))
-    places = (await db.execute(placed)).all()
+    places = cast("Sequence[tuple[int, str | None]]", (await db.execute(placed)).all())  # placed rows only
     arena_games = await db.scalar(
         select(func.coalesce(func.sum(ArenaPlayer.games), 0)).where(ArenaPlayer.user_id == user.id)) or 0
     awards = await arena_awards.trophies(db, user.id)

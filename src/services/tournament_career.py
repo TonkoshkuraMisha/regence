@@ -17,7 +17,7 @@ tournament_players). Called by src/api/tournaments.py; the tournament itself is 
 
 import random
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -133,7 +133,7 @@ async def best_places(db: AsyncSession, user: User) -> dict[str, int]:
                Tournament.withdrawn_at.is_(None), TournamentPlayer.place.is_not(None))
     )).all()
     best: dict[str, int] = {}
-    for key, place in rows:
+    for key, place in cast(list[tuple[str, int]], rows):  # the query keeps only staged, placed rows
         best[key] = min(best.get(key, place), place)
     return best
 

@@ -154,8 +154,11 @@ class Settings(BaseSettings):
 
     # Queueing Celery tasks from the API process (src/services/task_dispatch.py, src/worker/celery_app.py): short
     # timeouts, no publish retries and a pause after a broker failure - an unavailable broker must not delay a game
-    # and pile up threads. CELERY_PUBLISH_TIMEOUT_S is how long we wait for the publish itself.
+    # and pile up threads. CELERY_PUBLISH_TIMEOUT_S is how long we wait for the publish itself, from the moment its thread
+    # starts; CELERY_PUBLISH_QUEUE_WAIT_S - how long a publish may wait for a free thread of the network pool (shared with
+    # direct letters and pushes) before it is withdrawn as not published, without a pause (task 39.250).
     CELERY_PUBLISH_TIMEOUT_S: float = 3.0
+    CELERY_PUBLISH_QUEUE_WAIT_S: float = Field(default=20.0, gt=0)
     # Background task time limits (task 43.9, src/worker/celery_app.py): the soft one raises SoftTimeLimitExceeded in the
     # task, the hard one replaces the worker child - a hung task (an engine, a network call, a lock) no longer holds a
     # worker for ever. The long tasks have their own, larger limits (celery_app.LONG_TASK_LIMITS).

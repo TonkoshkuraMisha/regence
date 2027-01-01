@@ -84,6 +84,11 @@ def event_loop():
 
 @pytest.fixture(autouse=True)
 async def setup_database():
+    # A fresh connection for every test (task 39.247): the in-memory database lives in one pooled connection, and since
+    # SQLAlchemy 2.1 its asyncio adapter holds an asyncio.Lock, bound to the event loop of the first test that waited on
+    # it - every test runs on its own loop, so a later one failed with "bound to a different event loop". The schema is
+    # rebuilt below anyway.
+    await test_engine.dispose()
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield
