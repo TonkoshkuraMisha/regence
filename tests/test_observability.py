@@ -215,8 +215,28 @@ def test_sentry_init_does_not_send_personal_data(monkeypatch):
     assert obs.init_sentry("worker") is True
     assert calls[0]["send_default_pii"] is False
     assert calls[0]["release"] == f"regence@{settings.VERSION}"
-    assert calls[0]["traces_sample_rate"] == settings.SENTRY_TRACES_SAMPLE_RATE
     assert tags == [("component", "worker")]
+
+
+@pytest.mark.parametrize(("rate", "passed", "left_out"), [(0.0, None, {"redis", "asyncpg", "sqlalchemy"}),
+                                                          (0.25, 0.25, set())])
+def test_a_zero_sample_rate_turns_tracing_off(monkeypatch, rate, passed, left_out):
+    """
+    Task 40.7 (load run 10): the Redis, asyncpg and SQLAlchemy integrations build a span and a breadcrumb for every
+    command and query whatever the rate - 6-10 % of the API's event loop. A zero rate leaves them out and passes None
+    (no tracing at all); a real rate keeps them, their spans being what it samples.
+    """
+    import sentry_sdk
+
+    calls: list[dict] = []
+    monkeypatch.setattr(sentry_sdk, "init", lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(sentry_sdk, "set_tag", lambda key, value: None)
+    monkeypatch.setattr(settings, "SENTRY_DSN", "https://key@sentry.example/1")
+    monkeypatch.setattr(settings, "SENTRY_TRACES_SAMPLE_RATE", rate)
+
+    assert obs.init_sentry("api") is True
+    assert calls[0]["traces_sample_rate"] == passed
+    assert {integration.identifier for integration in calls[0]["disabled_integrations"]} == left_out
 
 
 class _Route:

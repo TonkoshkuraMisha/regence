@@ -77,7 +77,7 @@ async def test_move_is_broadcast_even_if_db_sync_fails(game, monkeypatch):
     async def broken_sync(*args, **kwargs):
         raise RuntimeError("database is down")
 
-    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", broken_sync)
+    monkeypatch.setattr(state_manager, "write_db_copies", broken_sync)
     socket = await _run(_user(911), [{
         "action": "make_move", "game_id": game, "move": "e2e4", "state_version": 0, "time_taken_ms": None,
     }])

@@ -773,7 +773,7 @@ async def test_move_survives_a_database_sync_failure(duo, monkeypatch):
     async def boom(*args, **kwargs):
         raise RuntimeError("db hiccup")
 
-    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", boom)
+    monkeypatch.setattr(state_manager, "write_db_copies", boom)
     socket = await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4"}])
     assert len(socket.events("move_made")) == 1
 
@@ -812,10 +812,10 @@ async def test_the_game_ending_move_queues_no_copy_and_the_finish_writes_the_fin
     await state_manager.initialize_game(7005, white.id, black.id, 180000, 0, start_fen=fen)
     copies: list[int] = []
 
-    async def record_copy(db, game_id, res):
-        copies.append(game_id)
+    async def record_copy(db, batch):
+        copies.extend(batch)
 
-    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", record_copy)
+    monkeypatch.setattr(state_manager, "write_db_copies", record_copy)
     await _run(white, [{"action": "make_move", "game_id": 7005, "move": "a1a8"}])
     assert copies == []
     db_session.expire_all()
@@ -922,7 +922,7 @@ async def test_the_opponent_gets_the_move_before_the_database_copy_is_written(du
         order.append("database_copy")
 
     monkeypatch.setattr(ws_module.manager, "send_personal_message", record_send)
-    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", record_sync)
+    monkeypatch.setattr(state_manager, "write_db_copies", record_sync)
     await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "order-1"}])
     assert order == ["opponent_notified", "database_copy"]
     assert len((await state_manager.read_finished_game(GID))[1]) == 1  # the telemetry is still recorded
@@ -939,32 +939,32 @@ async def test_the_database_copy_runs_behind_the_move_and_the_socket_goes_on(duo
     release = asyncio.Event()
     copied: list[int] = []
 
-    async def slow_copy(db, game_id, res):
+    async def slow_copy(db, batch):
         await release.wait()
-        copied.append(int(res["state_version"]))
+        copied.extend(int(res["state_version"]) for res in batch.values())
 
-    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", slow_copy)
+    monkeypatch.setattr(state_manager, "write_db_copies", slow_copy)
     socket = await asyncio.wait_for(
         _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "behind-1"}]), timeout=5)
     assert len(socket.events("move_made")) == 1 and copied == []   # the action ended with the copy still waiting
-    assert GID in state_manager._db_copy_running
+    assert GID in state_manager._db_copy_latest or GID in state_manager._db_copy_running
     release.set()
     await state_manager.settle_followups()
     assert copied == [1] and GID not in state_manager._db_copy_running
 
 
 async def test_copies_replaced_while_they_waited_are_skipped(monkeypatch):
-    """One copy task per game writes the newest queued state; an older version arriving late never replaces a newer one."""
+    """The copy task writes the newest queued state; an older version arriving late never replaces a newer one."""
     monkeypatch.setattr(state_manager, "followups_inline", False)
     first_started, release = asyncio.Event(), asyncio.Event()
     written: list[int] = []
 
-    async def copy(db, game_id, res):
+    async def copy(db, batch):
         first_started.set()
         await release.wait()
-        written.append(int(res["state_version"]))
+        written.extend(int(res["state_version"]) for res in batch.values())
 
-    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", copy)
+    monkeypatch.setattr(state_manager, "write_db_copies", copy)
     await state_manager.queue_db_copy(GID, {"state_version": 1})
     await asyncio.wait_for(first_started.wait(), timeout=5)      # version 1 is being written
     for version in (2, 4, 3):                                    # 3 arrives after 4 (two sockets)
@@ -984,11 +984,11 @@ async def test_a_copy_cancelled_at_shutdown_queues_the_game_for_the_catch_up(mon
     monkeypatch.setattr(state_manager, "followups_inline", False)
     started = asyncio.Event()
 
-    async def stuck(db, game_id, res):
+    async def stuck(db, batch):
         started.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", stuck)
+    monkeypatch.setattr(state_manager, "write_db_copies", stuck)
     await state_manager.queue_db_copy(GID, {"state_version": 1})
     await asyncio.wait_for(started.wait(), timeout=5)
     await state_manager.queue_db_copy(GID, {"state_version": 2})
@@ -999,13 +999,88 @@ async def test_a_copy_cancelled_at_shutdown_queues_the_game_for_the_catch_up(mon
     assert GID not in state_manager._db_copy_running and GID not in state_manager._db_copy_latest
 
 
+async def test_the_copies_of_a_window_go_in_one_write_newest_first_replaced(monkeypatch):
+    """
+    Task 40.7 (load run 10): a statement per move was the largest share of the event loop's socket writes. The copies
+    queued within one DB_COPY_BATCH_WINDOW_S go to the database in one write, each game with its newest state.
+    """
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    writes: list[dict[int, int]] = []
+
+    async def record(db, batch):
+        writes.append({game_id: int(res["state_version"]) for game_id, res in batch.items()})
+
+    monkeypatch.setattr(state_manager, "write_db_copies", record)
+    for game_id, version in ((GID, 1), (GID + 1, 1), (GID, 2), (GID + 2, 5)):
+        await state_manager.queue_db_copy(game_id, {"state_version": version})
+    await state_manager.settle_followups()
+    assert writes == [{GID: 2, GID + 1: 1, GID + 2: 5}]
+
+
+async def test_a_copy_cancelled_in_the_window_queues_the_game_for_the_catch_up(monkeypatch):
+    """A shutdown that cancels the copy task while it gathers copies (the common case) sends every game to the catch-up."""
+    from src.services.game_state import DB_SYNC_PENDING_KEY
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    written: list[int] = []
+
+    async def record(db, batch):
+        written.extend(batch)
+
+    monkeypatch.setattr(state_manager, "write_db_copies", record)
+    await state_manager.queue_db_copy(GID, {"state_version": 1})
+    await state_manager.queue_db_copy(GID + 1, {"state_version": 1})
+    await asyncio.sleep(0)   # the task is in its window now, as at a shutdown (settle_followups ran out of time)
+    for task in list(state_manager._followups):
+        task.cancel()
+    await asyncio.gather(*list(state_manager._followups), return_exceptions=True)
+    assert written == []
+    for game_id in (GID, GID + 1):
+        assert await state_manager.redis.zscore(DB_SYNC_PENDING_KEY, str(game_id)) is not None
+    assert not state_manager._db_copy_latest and not state_manager._db_copy_task_on
+
+
+async def test_a_held_row_is_written_again_unless_a_newer_copy_came(monkeypatch):
+    """Review of #1954: a row someone held is skipped and its copy queued for the next batch - not over a newer one."""
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    writes: list[dict[int, int]] = []
+
+    async def hold_first(db, batch):
+        writes.append({game_id: int(res["state_version"]) for game_id, res in batch.items()})
+        if len(writes) == 1:
+            await state_manager.queue_db_copy(GID + 1, {"state_version": 9})   # a newer copy arrives meanwhile
+            return {GID, GID + 1}
+        return set()
+
+    monkeypatch.setattr(state_manager, "write_db_copies", hold_first)
+    await state_manager.queue_db_copy(GID, {"state_version": 1})
+    await state_manager.queue_db_copy(GID + 1, {"state_version": 1})
+    await state_manager.settle_followups()
+    assert writes == [{GID: 1, GID + 1: 1}, {GID + 1: 9, GID: 1}]
+
+
+async def test_a_batch_takes_at_most_its_cap_and_the_rest_follows(monkeypatch):
+    from src.services import game_state
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    monkeypatch.setattr(game_state, "DB_COPY_BATCH_MAX", 2)
+    sizes: list[int] = []
+
+    async def record(db, batch):
+        sizes.append(len(batch))
+
+    monkeypatch.setattr(state_manager, "write_db_copies", record)
+    for game_id in range(GID, GID + 5):
+        await state_manager.queue_db_copy(game_id, {"state_version": 1})
+    await state_manager.settle_followups()
+    assert sizes == [2, 2, 1]
+
+
 async def test_a_failed_copy_behind_the_move_queues_the_game_for_the_catch_up(duo, monkeypatch):
     white, _black, _watcher = duo
 
     async def boom(*args, **kwargs):
         raise RuntimeError("db hiccup")
 
-    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", boom)
+    monkeypatch.setattr(state_manager, "write_db_copies", boom)
     await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "catch-up-1"}])
     from src.services.game_state import DB_SYNC_PENDING_KEY
     assert await state_manager.redis.zscore(DB_SYNC_PENDING_KEY, str(GID)) is not None

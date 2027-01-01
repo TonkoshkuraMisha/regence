@@ -101,9 +101,10 @@ DB_SYNC_FAILURES = Counter(
     "regence_db_sync_failures_total", "Failed copies of a game's state to the database after a move",
 )
 # Task 40.7 (load test of 01.01.2027): the copy after a move is written behind the move (game_state.queue_db_copy). The
-# histogram is the time from queuing a copy to its write - the wait for a database connection included, so the next
-# load test shows whether copies queue up; the counter - copies skipped because a newer one of the same game replaced
-# them while they waited (the newer one carries everything they held).
+# histogram is the time from queuing a copy to its write - the batch window (game_state.DB_COPY_BATCH_WINDOW_S) and the
+# wait for a database connection included, so the next load test shows whether copies queue up; the counter - copies
+# skipped because a newer one of the same game replaced them while they waited (the newer one carries everything they
+# held).
 DB_COPY_SECONDS = Histogram(
     "regence_db_copy_seconds", "Time from queuing a game's database copy after a move to its write",
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
@@ -499,17 +500,29 @@ def init_sentry(component: str) -> bool:
     "worker" (src/worker/celery_app.py), it goes into the event tag. The release is regence@VERSION, personal data is not
     sent (send_default_pii=False), and every event and transaction passes src/core/privacy_scrub.scrub_event (task 41.12):
     no request body, cookies or auth headers, the user only as a numeric id, e-mails, IPs and tokens masked in all text.
+
+    A sample rate of 0 turns tracing off altogether (task 40.7): traces_sample_rate=None, and the Redis, asyncpg and
+    SQLAlchemy integrations are left out. Their wrappers build a span and a breadcrumb for every Redis command and SQL
+    query whatever the rate - about 65 us of CPU each, measured on real Redis and PostgreSQL - and load run 10 of
+    01.01.2027 found Sentry at 6-10 % of the API's event loop. Errors are reported either way, with their stack and log
+    breadcrumbs; only the list of the last Redis commands and SQL queries before an error is gone. With a real rate the
+    integrations stay: their spans are then what is sampled.
     """
     if not settings.SENTRY_DSN:
         return False
 
     import sentry_sdk
+    from sentry_sdk.integrations.asyncpg import AsyncPGIntegration
+    from sentry_sdk.integrations.redis import RedisIntegration
+    from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 
+    tracing = bool(settings.SENTRY_TRACES_SAMPLE_RATE)
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
         environment=settings.ENVIRONMENT,
         release=f"regence@{settings.VERSION}",
-        traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
+        traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE if tracing else None,
+        disabled_integrations=[] if tracing else [RedisIntegration(), AsyncPGIntegration(), SqlalchemyIntegration()],
         send_default_pii=False,
         before_send=_scrubbed,
         before_send_transaction=_scrubbed,

@@ -151,8 +151,9 @@ task 39.202: in Redis they stayed 30 days per position a player sent). Every Red
 key and what bounds how many there are in `src/core/redis_key_bounds.py`; the guard `tests/test_redis_key_bounds.py`
 fails on a write without an entry (task 39.202, external review 27.12).
 
-A game is written to the database as it is played (`sync_authoritative_state_to_db`, behind the move: one copy task per
-game writes the newest state, `queue_db_copy`, task 40.7) and finally when it ends; if the
+A game is written to the database as it is played (`write_db_copies`, behind the move: one copy task per process writes
+the newest state of every game in one statement every `DB_COPY_BATCH_WINDOW_S`, `queue_db_copy`, task 40.7) and finally
+when it ends; if the
 state in Redis is lost, it is restored from the database (`_recover_state_from_db`). Long-lived sign-in sessions are not
 covered by a database snapshot: a Redis reset signs everyone out.
 

@@ -1,8 +1,9 @@
 """
 Task 40.7 on a real PostgreSQL: the games-table copy after a move is written behind the move (game_state.queue_db_copy),
-in its own session, under the row lock every copy and the finish take. A finish that holds the row makes the queued copy
-wait - the move action does not wait with it - and once the finish commits, the copy leaves the finished row as it is.
-Copies queued while one waits end with the newest on the row (the skip itself is proved in tests/test_ws_actions.py).
+in its own session, under the row lock every copy and the finish take. A row the finish holds is skipped and the copy
+retried each batch (SKIP LOCKED, review of #1954) - the move action does not wait for it - and once the finish commits,
+the copy leaves the finished row as it is. Copies queued while one is held back end with the newest on the row (the skip
+of a replaced copy itself is proved in tests/test_ws_actions.py).
 """
 
 import asyncio
@@ -61,10 +62,10 @@ async def test_a_copy_queued_behind_the_move_waits_for_the_finish_and_leaves_it(
         # so only the status check keeps the copy off the finished row.
         row.status, row.board_fen, row.pgn, row.state_version = GameStatus.COMPLETED, FINAL_FEN, FINAL_PGN, 40
         await finishing.flush()
-        # The last move's copy: queuing returns at once, the copy itself waits for the finish's lock.
+        # The last move's copy: queuing returns at once, the copy itself is held back while the finish holds the row.
         await asyncio.wait_for(state_manager.queue_db_copy(game_id, _move(40)), timeout=BLOCKED_PROBE_S)
         await asyncio.sleep(BLOCKED_PROBE_S)
-        assert game_id in state_manager._db_copy_running
+        assert game_id in state_manager._db_copy_latest or game_id in state_manager._db_copy_running
         await finishing.commit()
     await state_manager.settle_followups()
     async with pg() as db:
@@ -77,7 +78,7 @@ async def test_copies_queued_while_one_waits_end_with_the_newest(pg, behind):
     async with pg() as holder:
         await holder.execute(select(Game).where(Game.id == game_id).with_for_update())
         await state_manager.queue_db_copy(game_id, _move(1))
-        await asyncio.sleep(BLOCKED_PROBE_S)          # copy 1 waits for the lock
+        await asyncio.sleep(BLOCKED_PROBE_S)          # copy 1 is held back by the lock
         for version in (2, 4, 3):                      # 3 arrives after 4
             await state_manager.queue_db_copy(game_id, _move(version))
         await holder.rollback()
