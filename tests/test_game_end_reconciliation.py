@@ -427,3 +427,103 @@ async def test_a_pending_finish_whose_game_has_its_row_keeps_being_retried(real_
     for _ in range(5):
         await state_manager.reconcile_unfinished_games(now_ms=_after_grace())
     assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is not None
+
+
+async def test_a_finished_game_restored_from_its_row_carries_its_recorded_end(real_redis, session_factory, db_session):
+    """
+    A finished game brought back from its row (post-game chat, rematch, a reconnect) carried status "completed" and no
+    result (Sentry REGENCE-API-D, 01.01.2027). The restored hash has the recorded end and the mark that it is recorded.
+    """
+    from src.services.game_state import DB_RECORDED_FIELD
+    game, white, _ = await _make_game(db_session, init_redis=False)
+    game.status, game.result, game.termination = GameStatus.COMPLETED, "1-0", "resignation"
+    await db_session.commit()
+
+    restored = await state_manager.get_game_state(game.id, viewer_id=white.id)
+    assert restored["status"] == "completed" and restored["result"] == "1-0"
+    raw = await real_redis.hgetall(state_manager._get_key(game.id))
+    assert (raw["result"], raw["termination"], raw[DB_RECORDED_FIELD]) == ("1-0", "resignation", "1")
+
+
+def _fail_the_cleanup_transaction(monkeypatch, client):
+    """Makes the MULTI that removes the reconciliation entry fail once, as a dropped Redis connection would."""
+    original = client.pipeline
+    failed: list[bool] = []
+
+    def pipeline(*args, **kwargs):
+        pipe = original(*args, **kwargs)
+        execute = pipe.execute
+
+        async def failing_execute(*a, **k):
+            if not failed and any(cmd[0][0] == "ZREM" and cmd[0][1] == PENDING_FINISH_KEY for cmd in pipe.command_stack):
+                failed.append(True)
+                await pipe.reset()
+                raise ConnectionError("redis dropped the connection")
+            return await execute(*a, **k)
+
+        pipe.execute = failing_execute
+        return pipe
+
+    monkeypatch.setattr(client, "pipeline", pipeline)
+    return failed
+
+
+async def test_a_failed_cleanup_after_the_finish_leaves_the_state_with_its_entry(
+        real_redis, session_factory, db_session, no_celery_publish, monkeypatch, caplog):
+    """
+    The chain of Sentry REGENCE-API-D: the finish committed, then its Redis cleanup failed between removing the state
+    and removing the reconciliation entry; a read restored the finished game with no result, and the pass announced a
+    second game_over with a draw by adjudication. The cleanup is one transaction now: a failure leaves the state and
+    its entry together, and the pass clears both with the real result, without the "not a registered outcome" error.
+    """
+    import logging
+
+    game, white, _ = await _make_game(db_session)
+    await state_manager.claim_game_end(game.id, "1-0", "resignation")
+    failed = _fail_the_cleanup_transaction(monkeypatch, real_redis)
+    async with session_factory() as db:
+        await state_manager.finish_game(db, game.id, "1-0", termination="resignation")
+    assert failed == [True]
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is not None
+    assert (await real_redis.hgetall(state_manager._get_key(game.id)))["result"] == "1-0"
+
+    manager = DummyManager()
+    with caplog.at_level(logging.ERROR):
+        await state_manager.get_game_state(game.id, viewer_id=white.id)
+        await state_manager.reconcile_unfinished_games(_after_grace(), manager=manager)
+        await state_manager.settle_followups()
+    assert "not a registered outcome" not in caplog.text
+    assert {m["result"] for _, m in manager.sent if m.get("event") == "game_over"} <= {"1-0"}
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is None
+    assert not await real_redis.exists(state_manager._get_key(game.id))
+    row = await _db_game(session_factory, game.id)
+    assert (row.result, row.termination) == ("1-0", "resignation")
+
+
+@pytest.mark.parametrize(("status", "result", "termination"), [
+    (GameStatus.COMPLETED, "0-1", "checkmate"),
+    (GameStatus.ABORTED, "*", "aborted"),
+])
+async def test_a_recorded_hash_left_in_the_finish_queue_is_dropped_quietly(
+        real_redis, session_factory, db_session, caplog, status, result, termination):
+    """
+    The state an older release could leave (the entry outlived the state, then a read restored the game from its row):
+    the entry is dropped - no second game_over, no "not a registered outcome" error - and the restored hash stays for
+    the post-game chat.
+    """
+    import logging
+
+    from src.services.game_state import DB_RECORDED_FIELD
+    game, _, black = await _make_game(db_session, init_redis=False)
+    game.status, game.result, game.termination = status, result, termination
+    await db_session.commit()
+    await state_manager.get_game_state(game.id, viewer_id=black.id)
+    await real_redis.zadd(PENDING_FINISH_KEY, {str(game.id): 1})
+    manager = DummyManager()
+    with caplog.at_level(logging.ERROR):
+        report = await state_manager.reconcile_unfinished_games(_after_grace(), manager=manager)
+        await state_manager.settle_followups()
+    assert report["finished"] == [] and report["aborted"] == [] and manager.sent == []
+    assert "not a registered outcome" not in caplog.text
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is None
+    assert (await real_redis.hgetall(state_manager._get_key(game.id)))[DB_RECORDED_FIELD] == "1"
