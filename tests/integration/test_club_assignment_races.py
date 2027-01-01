@@ -106,9 +106,11 @@ async def test_two_deletes_of_an_old_homework_at_once_one_deletes_the_other_is_n
             return "deleted"
 
     first = asyncio.create_task(delete(hold=True))
-    await held.wait()
+    await asyncio.wait_for(held.wait(), 10)
     second = asyncio.create_task(delete(hold=False))
     try:
+        # Waiting alone does not prove the row lock (without it the second would wait at its UPDATE); the outcome below
+        # does: without FOR UPDATE the second read the row undeleted and ended in StaleDataError.
         assert await another_waits_on_a_lock(pg), "the second delete did not wait for the first"
     finally:
         release.set()

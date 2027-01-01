@@ -660,9 +660,10 @@ async def unassign(db: AsyncSession, coach: User, club_id: int, assignment_id: i
     here. The row is locked: a second delete at once (a double click, two tabs) waits and is not found.
     """
     club = await _coached(db, club_id, coach)
-    row = await db.scalar(select(ClubAssignment).where(ClubAssignment.id == assignment_id).with_for_update()
+    row = await db.scalar(select(ClubAssignment).where(ClubAssignment.id == assignment_id,
+                                                       ClubAssignment.club_id == club.id).with_for_update()
                           .execution_options(populate_existing=True))
-    if row is None or row.club_id != club.id or row.deleted_at is not None:
+    if row is None or row.deleted_at is not None:
         raise DomainError("club_assignment_not_found")
     now = _now()
     row.erase(now)

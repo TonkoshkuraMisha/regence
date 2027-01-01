@@ -731,7 +731,11 @@ async def _apply_to_text(db: AsyncSession, subject: str, action: str) -> None:
         elif isinstance(item, Team):
             item.name = f"{HIDDEN_NAME_PREFIX}{item.id}"
         elif isinstance(item, ClubAssignment):
-            if item.deleted_at is None:
-                item.erase(_now())
+            # Locked and read afresh, as clubs.unassign does: a coach's delete at the same moment may have erased or
+            # purged the row, and a stale UPDATE would then match nothing (StaleDataError, re-review of #1920).
+            locked = await db.scalar(select(ClubAssignment).where(ClubAssignment.id == item.id).with_for_update()
+                                     .execution_options(populate_existing=True))
+            if locked is not None and locked.deleted_at is None:
+                locked.erase(_now())
         else:
             await db.delete(item)
