@@ -109,7 +109,7 @@ async def _nearest(db: AsyncSession, codes: Sequence[str], target: int, taken: l
     abs(rating - target) sorted every puzzle of its themes on every question, which the full open database would not
     hold.
     """
-    def walk(above: bool) -> Select[tuple[Puzzle]]:
+    def walk(above: bool) -> Select[Puzzle]:
         side = Puzzle.rating >= target if above else Puzzle.rating < target
         order = (Puzzle.rating.asc() if above else Puzzle.rating.desc(), Puzzle.id)
         return (select(Puzzle).where(side, Puzzle.id.not_in(taken or [0]),

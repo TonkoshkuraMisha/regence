@@ -527,8 +527,19 @@ the owner's Drive, encrypted on the server before it leaves (an rclone `crypt` r
 stay readable with a `.bin` ending, contents do not; the crypt password is kept by the owner - without it the copy
 cannot be read). Drive has no lifecycle rules, so `BACKUP_OFFSITE_PRUNE=1` makes the service delete the copy's files older
 than `BACKUP_OFFSITE_KEEP_DAYS` once a day, right before the check (`offsite.sh prune`), and only when the copy holds a
-snapshot and a base backup younger than 2 days. Set `BACKUP_OFFSITE_KEEP_DAYS` above `BACKUP_KEEP_DAYS` + 1 (local
-files live a day past their limit, and a file the copy deletes while the server still keeps it is sent again). The key
+snapshot and a base backup younger than 2 days and no more than `BACKUP_OFFSITE_PRUNE_MAX_PCT` (50) percent of its files
+would go, and no file of it is dated more than an hour ahead of the server's clock. A daily prune takes about one day's
+files, so the alert "... more than 50%: nothing was pruned" means: check `date` on the server first (a clock that
+jumped ahead makes every file look old). After a deliberate long pause in pruning (a copy that was off for 15 days or
+more), prune once by hand, never by putting 100 into `.env`:
+
+    docker compose --profile offsite run --rm --no-deps -e BACKUP_OFFSITE_PRUNE_MAX_PCT=100 backup-offsite prune
+
+The alert "... dated after ...: nothing was pruned" means the clock ran ahead and was set back: the files it names were
+copied with future times; once the clock is right, delete them from the copy by hand (`rclone deletefile` on each,
+through the crypt remote), as the newer backups replace them. Not caught: a clock jump under about half of
+`BACKUP_OFFSITE_KEEP_DAYS`, which trims that many days of history. Set `BACKUP_OFFSITE_KEEP_DAYS` above
+`BACKUP_KEEP_DAYS` + 1 (local files live a day past their limit, and a file the copy deletes while the server still keeps it is sent again). The key
 holds the right to delete, the price of this storage. Deleted files go to Drive's trash for 30 days (an undo), so the
 copy takes up to twice its size on the account.
 
@@ -984,10 +995,11 @@ Results of 2027-01-01 on the production server (4 vCPU, 8 GB; two API processes,
 `WORKER_CPUS=1.0`, 14 arenas of house bots playing; the owner allowed this one run on the live server - ask again
 every time). The client ran in its own container on the Docker network with `--cpus 1`; 200 games × 40 plies:
 
-| Run                         | client p50 | p95    | p99    | moves ≤ 50 ms (server) | loop wake-ups ≤ 20 ms | errors                          |
-|-----------------------------|------------|--------|--------|------------------------|-----------------------|---------------------------------|
-| 1                           | 10 ms      | 238 ms | 418 ms | 76.7 %                 | 87.6 %                | 7 WebSocket 403                 |
-| 2 (py-spy on both processes) | 57 ms     | 469 ms | 620 ms | 35.6 %                 | 64.6 %                | 14 WebSocket 403, 1 move failed |
+| Run                           | client p50 | p95    | p99    | moves ≤ 50 ms (server) | loop wake-ups ≤ 20 ms | errors                          |
+|-------------------------------|------------|--------|--------|------------------------|-----------------------|---------------------------------|
+| 1                             | 10 ms      | 238 ms | 418 ms | 76.7 %                 | 87.6 %                | 7 WebSocket 403                 |
+| 2 (py-spy on both processes)  | 57 ms      | 469 ms | 620 ms | 35.6 %                 | 64.6 %                | 14 WebSocket 403, 1 move failed |
+| 3 (0.20.4, Redis pool 500)    | 14 ms      | 315 ms | 446 ms | 69.8 %                 | 90.1 %                | 4 WebSocket 403                 |
 
 G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Where the rest goes:
 - Spikes at the start and at the end: `accept_invite` p50 576 ms, `resign` (the finish) p50 1 s and up to 3 s, while
@@ -996,8 +1008,16 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
 - The event loop was busy only 15-20 % of the time (py-spy). So moves wait on the database pool and on a CPU shared
   with Stockfish and PostgreSQL, not on Python code in the loop.
 - The failed move: the Redis client's pool was exhausted (`MaxConnectionsError`). redis-py 8 caps a pool at 100; the
-  cap is now `REDIS_MAX_CONNECTIONS` (500).
+  cap is now `REDIS_MAX_CONNECTIONS` (500), and past it the API's pool waits up to `REDIS_POOL_WAIT_S` (1 s) for a
+  connection to come back instead of failing the command at once; each such wait is counted in
+  `regence_redis_pool_waits_total`, and a wait that ends without a connection is logged as a warning.
 - The load-test cleanup failed on `rating_history` (the games are rated); `seed_users --cleanup` now clears it first.
+- Run 3, after 0.20.4 (the Redis pool cap, the open-file limit of 65536): no move failed, no `MaxConnectionsError` and no
+  ERROR line in the API log; the spikes at the start (0-10 s: p95 269 ms) and at the finish (40-50 s: p95 466 ms)
+  remain, between them p95 37-46 ms.
+- The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
+  sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
+  one host loses a few sockets to it.
 
 **Launch gate G-8 (task 40.7)** is measured on the server itself, not by the client: at least 99% of moves processed
 within 50 ms and 99% of event-loop wake-ups within 20 ms, from the API's own histograms. Take a snapshot before the

@@ -85,6 +85,31 @@ def test_analyze_game_returns_error_status_when_analysis_fails(monkeypatch):
     assert tasks.analyze_game_task(9) == {"game_id": 9, "status": "error"}
 
 
+def test_the_review_of_a_deleted_game_is_dropped_quietly_not_an_error(monkeypatch, caplog):
+    """The load-test cleanup deleted games with reviews queued: 460 errors in Sentry (01.01.2027). Gone is not failed."""
+    from src.services.analysis_service import GameGoneError
+    monkeypatch.setattr(tasks.position_index, "index_by_id", _recorder([], "index"))
+    monkeypatch.setattr(tasks.analysis_service, "analyze_full_game",
+                        _recorder([], "a", error=GameGoneError("pgn_not_found", game_id=9)))
+    with caplog.at_level(logging.INFO):
+        assert tasks.analyze_game_task(9) == {"game_id": 9, "status": "gone"}
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+async def test_a_missing_row_is_gone_and_a_row_without_a_pgn_is_not(db_session, test_user_1, test_user_2):
+    from src.models.game import Game, GameStatus
+    from src.services.analysis_service import GameDataNotFoundError, GameGoneError, analysis_service
+    with pytest.raises(GameGoneError):
+        await analysis_service.analyze_full_game(db_session, 987654)
+    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED,
+                result="1-0", termination="resignation", base_time_ms=180000, increment_ms=0, pgn="")
+    db_session.add(game)
+    await db_session.commit()
+    with pytest.raises(GameDataNotFoundError) as caught:
+        await analysis_service.analyze_full_game(db_session, game.id)
+    assert not isinstance(caught.value, GameGoneError)
+
+
 def test_analyze_game_retries_when_engine_busy_in_puzzles(monkeypatch):
     calls: list[str] = []
     _patch_analysis(monkeypatch, calls, puzzles_error=EngineBusyError("busy"))

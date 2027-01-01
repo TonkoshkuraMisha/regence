@@ -107,7 +107,7 @@ from src.services import drain, password_policy
 from src.services.bots.base import resolve_stockfish_path
 from src.services.connection_manager import manager
 from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, EngineBusyError, close_all_engine_pools
-from src.services.game_state import state_manager
+from src.services.game_state import DB_COPY_TASK_PREFIX, state_manager
 from src.services.house_bots import HouseBotRunner
 from src.services.ladder import FairSessionBusyError
 
@@ -174,16 +174,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await asyncio.wait_for(manager.settle_spectators(), timeout=SPECTATOR_SETTLE_S)
     except TimeoutError:
         logger.warning("Spectator events still queued at shutdown were dropped")
-    # The post-game follow-ups still running (task 43.13): the anti-cheat, the next round, the analysis queue - and the
-    # game_over sends of the timeout pass before them (task 39.105).
+    # The post-game follow-ups still running (task 43.13): the anti-cheat, the next round, the analysis queue - the
+    # game_over sends of the timeout pass before them (task 39.105) - and the games-row copies after moves (task 40.7).
     running = list(state_manager._followups)
     try:
         await asyncio.wait_for(state_manager.settle_followups(), timeout=SPECTATOR_SETTLE_S)
     except TimeoutError:
+        cancelled = sorted(task.get_name() for task in running if task.cancelled())
+        # A cancelled copy is not lost: its game went to the catch-up (game_state._write_queued_db_copies).
+        copies = [name for name in cancelled if name.startswith(DB_COPY_TASK_PREFIX)]
+        if copies:
+            logger.info("Games-row copies queued for the catch-up at shutdown: %s", copies)
         # Named, so a lost anti-cheat evaluation can be redone by hand; the next round (arena_rounds) and the analysis
         # (index_missed_positions) are redone by the scheduled tasks.
-        logger.warning("Post-game follow-ups dropped at shutdown: %s",
-                       sorted(task.get_name() for task in running if task.cancelled()))
+        dropped = [name for name in cancelled if not name.startswith(DB_COPY_TASK_PREFIX)]
+        if dropped:
+            logger.warning("Post-game follow-ups dropped at shutdown: %s", dropped)
     # Clients reconnect to the new process within 0.6 s (task 39.131) instead of waiting for a dead socket (task 35.10).
     await manager.close_all_local()
 

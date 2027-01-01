@@ -670,7 +670,8 @@ async def _can_see(db: AsyncSession, item: ReportedText, user: User) -> bool:
     if isinstance(item, Club):
         return item.listed or await _in_club(db, item.id, user.id)
     if isinstance(item, ClubAssignment):
-        return await _in_club(db, item.club_id, user.id)
+        # A deleted homework is empty: nothing to judge (task 39.248), as when it was deleted for real.
+        return item.deleted_at is None and await _in_club(db, item.club_id, user.id)
     return True
 
 
@@ -710,8 +711,9 @@ async def report_text(db: AsyncSession, reporter: User, subject: str, reason: st
 async def _apply_to_text(db: AsyncSession, subject: str, action: str) -> None:
     """
     Applies the decision to the text itself: release lifts the hold; hide, warn and chat_ban remove the text -
-    a post is hidden (hidden_at), a direct message, a comment and a homework are deleted, a club or team name becomes
-    HIDDEN_NAME_PREFIX + id (a club also loses its description). Other decisions do not touch the text.
+    a post is hidden (hidden_at), a direct message and a comment are deleted, a homework is erased (ClubAssignment.erase:
+    it still counts toward the club's day, task 39.248), a club or team name becomes HIDDEN_NAME_PREFIX + id (a club also
+    loses its description). Other decisions do not touch the text.
     """
     try:
         item = await load_text(db, subject)
@@ -728,5 +730,12 @@ async def _apply_to_text(db: AsyncSession, subject: str, action: str) -> None:
             item.name, item.about = f"{HIDDEN_NAME_PREFIX}{item.id}", ""
         elif isinstance(item, Team):
             item.name = f"{HIDDEN_NAME_PREFIX}{item.id}"
+        elif isinstance(item, ClubAssignment):
+            # Locked and read afresh, as clubs.unassign does: a coach's delete at the same moment may have erased or
+            # purged the row, and a stale UPDATE would then match nothing (StaleDataError, re-review of #1920).
+            locked = await db.scalar(select(ClubAssignment).where(ClubAssignment.id == item.id).with_for_update()
+                                     .execution_options(populate_existing=True))
+            if locked is not None and locked.deleted_at is None:
+                locked.erase(_now())
         else:
             await db.delete(item)

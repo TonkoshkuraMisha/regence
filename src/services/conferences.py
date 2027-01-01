@@ -29,7 +29,6 @@ Where the data comes from:
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
-from typing import Any
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -174,7 +173,7 @@ def team_scores(rows: Iterable[tuple[str | None, int]]) -> list[JsonObject]:
     return sorted(table, key=lambda row: (-row["score"], order.index(row["conference"])))
 
 
-def _counted(query: Select[Any]) -> Select[Any]:
+def _counted[*Columns](query: Select[*Columns]) -> Select[*Columns]:
     """
     The one rule for whose arena points reach a conference (task 41.5, extended to the Cup and the matches by task 45.3,
     to closed accounts by task 46.1 - player_kinds.standing_players): a player marked for unfair play or a closed

@@ -124,3 +124,106 @@ def test_task_is_bound_to_project_celery_app():
     assert analyze_game_task.app.main == "regence_worker"
     assert analyze_game_task.app.conf.broker_url.startswith("redis://")
     assert analyze_game_task.ignore_result is True
+
+
+@pytest.mark.serial
+async def test_waiting_for_a_free_thread_is_not_the_brokers_slowness(monkeypatch):
+    """
+    Task 39.250: the publish timeout also ran while the publish waited for a free thread of the network pool (shared with
+    direct SMTP and pushes), and the resulting TimeoutError - an OSError - passed for a broker outage and paused every
+    publish. The timeout now starts with the thread.
+    """
+    real_submit = task_dispatch.submit_network
+
+    def busy_pool(func):
+        def after_the_queue():
+            time.sleep(1.0)                            # the pool's queue, longer than the publish timeout
+            func()
+        return real_submit(after_the_queue)
+
+    published: list[int] = []
+    monkeypatch.setattr(task_dispatch, "submit_network", busy_pool)
+    monkeypatch.setattr(task_dispatch, "_publish_analysis", published.append)
+    monkeypatch.setattr(task_dispatch.settings, "CELERY_PUBLISH_TIMEOUT_S", 0.5)
+    assert await task_dispatch.schedule_game_analysis(11) is True
+    assert published == [11]
+    assert await task_dispatch.schedule_game_analysis(12) is True    # no pause followed
+
+
+@pytest.mark.serial
+async def test_a_slow_letter_publish_that_goes_through_is_not_sent_a_second_time(monkeypatch):
+    """Task 39.250: a publish past its timeout may still go through; the letter waits for it instead of going directly."""
+    published: list[str] = []
+
+    def slow_publish(to, subject, body):
+        time.sleep(0.3)                                # past the timeout, within the outcome wait
+        published.append(to)
+
+    monkeypatch.setattr(task_dispatch, "_publish_mail", slow_publish)
+    monkeypatch.setattr(task_dispatch.settings, "CELERY_PUBLISH_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(task_dispatch, "MAIL_OUTCOME_WAIT_S", 2.0)
+    assert await task_dispatch.schedule_mail("a@example.org", "Subject", "Body") is True
+    assert published == ["a@example.org"]
+    assert task_dispatch._broker_down_until > time.monotonic()   # the slow branch was the one taken
+
+
+@pytest.mark.serial
+async def test_a_letter_publish_that_never_finishes_lets_the_letter_go_directly(monkeypatch):
+    """Past the outcome wait the letter goes directly: a possible second copy beats a lost one-time link."""
+    release = threading.Event()
+    monkeypatch.setattr(task_dispatch, "_publish_mail", lambda to, subject, body: release.wait(5))
+    monkeypatch.setattr(task_dispatch.settings, "CELERY_PUBLISH_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(task_dispatch, "MAIL_OUTCOME_WAIT_S", 0.1)
+    try:
+        assert await task_dispatch.schedule_mail("a@example.org", "Subject", "Body") is False
+    finally:
+        release.set()
+
+
+async def test_a_letter_publish_that_fails_after_its_timeout_lets_the_letter_go_directly(monkeypatch):
+    def slow_then_refused(to, subject, body):
+        time.sleep(0.2)
+        raise ConnectionError("broker is down")
+
+    monkeypatch.setattr(task_dispatch, "_publish_mail", slow_then_refused)
+    monkeypatch.setattr(task_dispatch.settings, "CELERY_PUBLISH_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(task_dispatch, "MAIL_OUTCOME_WAIT_S", 2.0)
+    assert await task_dispatch.schedule_mail("a@example.org", "Subject", "Body") is False
+
+
+async def test_the_soft_limit_during_the_outcome_wait_is_not_swallowed(monkeypatch):
+    """Review of 39.250: a Celery task's soft limit inside the wait must end the task, not send the letter directly."""
+    def slow_then_out_of_time(to, subject, body):
+        time.sleep(0.2)
+        raise task_dispatch.SoftTimeLimitExceeded()
+
+    monkeypatch.setattr(task_dispatch, "_publish_mail", slow_then_out_of_time)
+    monkeypatch.setattr(task_dispatch.settings, "CELERY_PUBLISH_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(task_dispatch, "MAIL_OUTCOME_WAIT_S", 2.0)
+    with pytest.raises(task_dispatch.SoftTimeLimitExceeded):
+        await task_dispatch.schedule_mail("a@example.org", "Subject", "Body")
+
+
+@pytest.mark.serial
+async def test_a_publish_the_busy_pool_never_starts_is_withdrawn_without_a_pause(monkeypatch):
+    """
+    Review of 39.250: the wait for a free thread is bounded (CELERY_PUBLISH_QUEUE_WAIT_S). Every thread of the real
+    network pool held: the letter is not published, nothing is paused, and the withdrawn publish never runs later.
+    """
+    from src.core import executors
+
+    release = threading.Event()
+    blockers = [executors.NETWORK.submit(release.wait, 5) for _ in range(executors.NETWORK_THREADS)]
+    published: list[str] = []
+    monkeypatch.setattr(task_dispatch, "_publish_mail", lambda to, subject, body: published.append(to))
+    monkeypatch.setattr(task_dispatch.settings, "CELERY_PUBLISH_QUEUE_WAIT_S", 0.2)
+    try:
+        assert await task_dispatch.schedule_mail("a@example.org", "Subject", "Body") is False
+        assert task_dispatch._broker_down_until == 0.0
+    finally:
+        release.set()
+        for blocker in blockers:
+            blocker.result(timeout=5)
+    await asyncio.sleep(0.2)
+    assert published == []
+    assert await task_dispatch.schedule_mail("b@example.org", "Subject", "Body") is True

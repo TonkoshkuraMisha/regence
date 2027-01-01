@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.20.4"
+    VERSION: str = "0.20.5"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -110,7 +110,8 @@ class Settings(BaseSettings):
     REDIS_PORT: int = 6379
     REDIS_CONNECT_TIMEOUT_S: float = 1.0
     REDIS_SOCKET_TIMEOUT_S: float = 1.0
-    # Command retries without a pause; the worst wait on failure is (1 + REDIS_RETRIES) timeouts.
+    # Command retries without a pause; the worst wait on failure is (1 + REDIS_RETRIES) timeouts, plus REDIS_POOL_WAIT_S
+    # when every pooled connection is busy (the pool wait is not retried).
     REDIS_RETRIES: int = 1
     # Connections one process's client may open (src/db/redis.py). Every command in flight holds one, a WATCH/MULTI
     # transaction holds one to its end and the ConnectionManager's pubsub holds one for good; redis-py 8 caps a pool at
@@ -119,6 +120,11 @@ class Settings(BaseSettings):
     # tests/test_redis_budget.py keeps every process's cap under Redis's maxclients and the open-file limit
     # (docker-compose.prod.yml, x-backend ulimits).
     REDIS_MAX_CONNECTIONS: int = Field(default=500, gt=0)
+    # How long a command of the asynchronous client waits for a pooled connection when all REDIS_MAX_CONNECTIONS are in
+    # use, seconds (a BlockingConnectionPool, review of #1903): a burst past the cap waits for a connection to come back
+    # instead of failing the move at once; short, like the socket timeouts, so a stuck Redis still fails fast. A call
+    # made with a database session open holds that session for the wait too: do not raise it without checking that.
+    REDIS_POOL_WAIT_S: float = Field(default=1.0, gt=0)
 
     # Login tokens (JWT, src/core/security.py): the signing key and algorithm.
     SECRET_KEY: str
@@ -148,8 +154,11 @@ class Settings(BaseSettings):
 
     # Queueing Celery tasks from the API process (src/services/task_dispatch.py, src/worker/celery_app.py): short
     # timeouts, no publish retries and a pause after a broker failure - an unavailable broker must not delay a game
-    # and pile up threads. CELERY_PUBLISH_TIMEOUT_S is how long we wait for the publish itself.
+    # and pile up threads. CELERY_PUBLISH_TIMEOUT_S is how long we wait for the publish itself, from the moment its thread
+    # starts; CELERY_PUBLISH_QUEUE_WAIT_S - how long a publish may wait for a free thread of the network pool (shared with
+    # direct letters and pushes) before it is withdrawn as not published, without a pause (task 39.250).
     CELERY_PUBLISH_TIMEOUT_S: float = 3.0
+    CELERY_PUBLISH_QUEUE_WAIT_S: float = Field(default=20.0, gt=0)
     # Background task time limits (task 43.9, src/worker/celery_app.py): the soft one raises SoftTimeLimitExceeded in the
     # task, the hard one replaces the worker child - a hung task (an engine, a network call, a lock) no longer holds a
     # worker for ever. The long tasks have their own, larger limits (celery_app.LONG_TASK_LIMITS).

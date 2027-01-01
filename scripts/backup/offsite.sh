@@ -19,9 +19,15 @@
 # A storage with no lifecycle rule (Google Drive - owner decision of 31.12.2026: the off-server copy goes to the owner's
 # Drive, encrypted by an rclone crypt remote) is pruned by this script instead, once a day before the check: with
 # BACKUP_OFFSITE_PRUNE=1, files older than BACKUP_OFFSITE_KEEP_DAYS are deleted (`rclone delete --min-age`, then
-# `rclone rmdirs` for the folders that emptied). Only the copy's own files are touched (the filters of the copy), and
-# nothing is deleted unless the copy holds a snapshot and a base backup younger than FRESH_DAYS: a server clock that
-# jumped ahead, or backups that stopped, would otherwise make every file look old and empty the copy. The key then holds
+# `rclone rmdirs` for the base backup folders that emptied). Only the copy's own files are touched (the filters of the
+# copy; rmdirs only under base/), and nothing is deleted unless the copy holds a snapshot and a base backup younger than
+# FRESH_DAYS: backups that stopped would otherwise make every file look old and empty the copy. Nor when more than
+# BACKUP_OFFSITE_PRUNE_MAX_PCT percent of the copy's files would go in one run (TD-53): a server clock that jumped ahead by
+# more than KEEP_DAYS passes the freshness check with the first backups made on it and makes every older file look old,
+# while a daily prune takes about one day's files, 1/(KEEP_DAYS + 1). Nor while a file of the copy is dated more than an
+# hour ahead of the server's clock: a clock corrected back after running ahead left files that count as fresh for days,
+# so stopped backups would drain the copy a day at a time. Not caught: a jump under about half of KEEP_DAYS (it trims
+# that many days of history) and a clock that runs fast by a little every day. The key then holds
 # the right to delete, so a compromised server could wipe its own copy - the price of a storage without lifecycle rules,
 # accepted with that decision. Snapshots, base backups and WAL age out at about the same time, as a base backup follows
 # every snapshot; the oldest kept base may lose its first WAL segments up to a day early (they are archived before its
@@ -31,7 +37,8 @@
 # pg_backup.sh).
 #
 # Variables: BACKUP_OFFSITE_PATH (required), BACKUP_OFFSITE_INTERVAL_MIN (5), BACKUP_OFFSITE_KEEP_DAYS (30; 0 - no
-# check and no pruning), BACKUP_OFFSITE_PRUNE (0; 1 - this script deletes old files), BACKUP_ALERT_WEBHOOK_URL,
+# check and no pruning), BACKUP_OFFSITE_PRUNE (0; 1 - this script deletes old files), BACKUP_OFFSITE_PRUNE_MAX_PCT (50;
+# 100 - after a deliberate long pause in pruning, for one run), BACKUP_ALERT_WEBHOOK_URL,
 # BACKUP_SRC (/backups, the read-only mount of BACKUP_DIR).
 set -u
 
@@ -40,11 +47,14 @@ DEST="${BACKUP_OFFSITE_PATH:?BACKUP_OFFSITE_PATH is not set (DEPLOY.md, section 
 INTERVAL_MIN="${BACKUP_OFFSITE_INTERVAL_MIN:-5}"
 KEEP_DAYS="${BACKUP_OFFSITE_KEEP_DAYS:-30}"
 PRUNE="${BACKUP_OFFSITE_PRUNE:-0}"
+MAX_PRUNE_PCT="${BACKUP_OFFSITE_PRUNE_MAX_PCT:-50}"
 ALERT_URL="${BACKUP_ALERT_WEBHOOK_URL:-}"
 # A lifecycle rule runs about once a day, so a file may outlive KEEP_DAYS by a day or so before it counts as kept.
 SLACK_DAYS=2
 # Pruning needs a snapshot and a base backup in the copy younger than this many days (see the top).
 FRESH_DAYS=2
+# A file of the copy dated more than this many seconds after the server's clock stops pruning (see the top).
+FUTURE_SLACK_S=3600
 # How often the loop checks the retention, seconds.
 CHECK_EVERY_S=86400
 
@@ -80,23 +90,42 @@ copy_is_fresh() {
 prune_old() {
     [ "$PRUNE" = "1" ] || { log "pruning is off (BACKUP_OFFSITE_PRUNE=$PRUNE): the storage's lifecycle rule deletes old files"; return 0; }
     case "$KEEP_DAYS" in
-        ''|*[!0-9]*) alert "BACKUP_OFFSITE_KEEP_DAYS is not a number of days ($KEEP_DAYS): nothing was pruned"; return 1 ;;
+        ''|*[!0-9]*|0?*) alert "BACKUP_OFFSITE_KEEP_DAYS is not a number of days ($KEEP_DAYS): nothing was pruned"; return 1 ;;
     esac
     [ "$KEEP_DAYS" -gt 0 ] || return 0
+    case "$MAX_PRUNE_PCT" in
+        ''|*[!0-9]*|0?*) alert "BACKUP_OFFSITE_PRUNE_MAX_PCT is not a percentage ($MAX_PRUNE_PCT): nothing was pruned"; return 1 ;;
+    esac
     copy_is_fresh || {
         alert "no snapshot or base backup younger than $FRESH_DAYS days in $DEST (or it cannot be listed): nothing was pruned"
         return 1
     }
+    ahead="$(date -u -d "@$(( $(date +%s) + FUTURE_SLACK_S ))" '+%Y-%m-%dT%H:%M:%SZ')"
+    future="$(rclone_backups lsf -R --files-only --max-age "$ahead" "$DEST")" \
+        || { alert "rclone lsf failed: nothing was pruned from $DEST"; return 1; }
+    if [ -n "$future" ]; then
+        alert "$(printf '%s\n' "$future" | grep -c .) files in $DEST are dated after $ahead (first: $(printf '%s\n' "$future" | head -n 1)): nothing was pruned (was the server clock ahead? DEPLOY.md, section 5)"
+        return 1
+    fi
+    all="$(rclone_backups lsf -R --files-only "$DEST")" \
+        && old="$(rclone_backups lsf -R --files-only --min-age "${KEEP_DAYS}d" "$DEST")" \
+        || { alert "rclone lsf failed: nothing was pruned from $DEST"; return 1; }
+    total="$(printf '%s\n' "$all" | grep -c .)"
+    going="$(printf '%s\n' "$old" | grep -c .)"
+    if [ $((going * 100)) -gt $((MAX_PRUNE_PCT * total)) ]; then
+        alert "$going of $total files in $DEST are older than $KEEP_DAYS days, more than $MAX_PRUNE_PCT%: nothing was pruned (a server clock that jumped ahead? after a deliberate pause, run prune once with BACKUP_OFFSITE_PRUNE_MAX_PCT=100)"
+        return 1
+    fi
     rclone_backups delete --min-age "${KEEP_DAYS}d" "$DEST" \
         || { alert "rclone delete failed: files older than $KEEP_DAYS days stay in $DEST"; return 1; }
     # The folders of deleted base backups, emptied above (delete with its rmdirs flag fails on a folder that keeps a newer file).
-    rclone rmdirs --leave-root "$DEST" || { alert "rclone rmdirs failed: empty folders stay in $DEST"; return 1; }
-    log "pruned: files older than $KEEP_DAYS days deleted from $DEST"
+    rclone rmdirs --leave-root "$DEST/base" || { alert "rclone rmdirs failed: empty folders stay in $DEST/base"; return 1; }
+    log "pruned: $going files older than $KEEP_DAYS days deleted from $DEST"
 }
 
 check_retention() {
     case "$KEEP_DAYS" in
-        ''|*[!0-9]*) alert "BACKUP_OFFSITE_KEEP_DAYS is not a number of days ($KEEP_DAYS): the retention was not checked"; return 1 ;;
+        ''|*[!0-9]*|0?*) alert "BACKUP_OFFSITE_KEEP_DAYS is not a number of days ($KEEP_DAYS): the retention was not checked"; return 1 ;;
     esac
     [ "$KEEP_DAYS" -gt 0 ] || return 0
     limit=$((KEEP_DAYS + SLACK_DAYS))

@@ -56,7 +56,7 @@ from src.services import (
     rating_abuse,
     tournament_simulation,
 )
-from src.services.analysis_service import analysis_service, is_fallback_review
+from src.services.analysis_service import GameGoneError, analysis_service, is_fallback_review
 from src.services.bots import memory as bot_memory
 from src.services.engine_pool import EngineBusyError, EngineFailedError, engine_work, light_analysis
 
@@ -75,9 +75,10 @@ BEAT_HEARTBEAT_TTL_S = 24 * 3600
 
 def _run[T](work: Coroutine[Any, Any, T]) -> T:
     """
-    Runs one task's coroutine in a new event loop. Before the loop closes, the shared Redis client's pooled connections
-    are dropped - they belong to this loop, and a later task of the same worker process would get "Event loop is closed"
-    from them (task 39.61). Every task goes through here (tests/test_celery_signatures.py guards it).
+    Runs one task's coroutine in a new event loop. Before the loop closes, the shared Redis client gets a fresh pool -
+    the pooled connections and the pool's wait condition belong to this loop, and a later task of the same worker
+    process would get "Event loop is closed" or "bound to a different event loop" from them (task 39.61, review of
+    #1917; renew_pool_for_next_loop). Every task goes through here (tests/test_celery_signatures.py guards it).
     """
     async def in_own_loop() -> T:
         try:
@@ -85,7 +86,7 @@ def _run[T](work: Coroutine[Any, Any, T]) -> T:
         finally:
             from src.db import redis as redis_module
 
-            await redis_module.redis_client.connection_pool.disconnect()
+            await redis_module.renew_pool_for_next_loop(redis_module.redis_client)
 
     return asyncio.run(in_own_loop())
 
@@ -234,6 +235,11 @@ def analyze_game_task(self: "Task[Any, Any]", game_id: int, rereview: bool = Fal
         # missed-index sweep and a manual review still cover it.
         logger.warning("Background analysis of game %s ran over its time limit", game_id)
         return {"game_id": game_id, "status": "timed_out"}
+    except GameGoneError:
+        # Deleted after the review was queued (the load-test cleanup left 460 such errors in Sentry, 01.01.2027):
+        # nothing to review, not a failure.
+        logger.info("Game %s no longer exists: its background review is dropped", game_id)
+        return {"game_id": game_id, "status": "gone"}
     except Exception:
         logger.exception("Background analysis task failed for game %s", game_id)
         return {"game_id": game_id, "status": "error"}

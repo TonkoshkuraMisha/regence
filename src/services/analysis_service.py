@@ -381,6 +381,13 @@ class GameDataNotFoundError(DomainError, LookupError):
     """The game or its PGN does not exist."""
 
 
+class GameGoneError(GameDataNotFoundError):
+    """
+    The game's row does not exist at all (deleted after its review was queued - the load-test cleanup, task 40.7): the
+    background review has nothing to do, which is not a failure. The same answer to a client (pgn_not_found).
+    """
+
+
 _FINISHED_STATUSES = (GameStatus.COMPLETED, GameStatus.ABORTED)
 
 
@@ -436,15 +443,22 @@ def may_recompute(user: User | None, game: Game) -> bool:
 
 
 def _replay_moves(board: chess.Board, moves: list[str]) -> None:
-    """Plays the moves (SAN or UCI) on the board; the first unreadable or impossible one ends the list."""
+    """
+    Plays the moves (SAN or UCI) on the board; the first unreadable or impossible one ends the list. A null move ("--",
+    "0000") ends it too (task 39.249): python-chess accepts it, and the engine then got an impossible position - the
+    side to move giving check - sent as a bare FEN without its history.
+    """
     for move_str in moves:
         try:
-            board.push_san(move_str)
+            move = board.parse_san(move_str)
         except ValueError:
             try:
-                board.push_uci(move_str)
+                move = board.parse_uci(move_str)
             except ValueError:
                 break
+        if not move:  # chess.Move.null() is falsy
+            break
+        board.push(move)
 
 
 class AnalysisService:
@@ -516,7 +530,9 @@ class AnalysisService:
         """
         result = await db.execute(select(Game).where(Game.id == game_id))
         game = result.scalars().first()
-        if not game or not game.pgn:
+        if not game:
+            raise GameGoneError("pgn_not_found", game_id=game_id)
+        if not game.pgn:
             raise GameDataNotFoundError("pgn_not_found", game_id=game_id)
         ensure_game_finished(game)
 

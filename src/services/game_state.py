@@ -8,8 +8,9 @@ commands game:{id}:commands, the move log with telemetry game:{id}:moves, the pl
 user:{id}:current_game, the set of running games active_games, the deadlines game_deadlines, the registry of games finished
 in Redis but not
 yet written to the DB games:pending_finish, the games whose DB copy lags behind games:db_sync_pending and the key of the
-timeout loop leader timeouts:leader. Into the games table the state is copied after every move
-(sync_authoritative_state_to_db); if the hash is lost it is restored from it (_recover_state_from_db).
+timeout loop leader timeouts:leader. Into the games table the state is copied after every move, behind the move
+(queue_db_copy, task 40.7: one copy task per game writes the newest state, a copy replaced while it waited is skipped);
+if the hash is lost it is restored from it (_recover_state_from_db).
 
 Durability of a move (task 35.1, docs/STANDARD.md): a move is acknowledged after the Redis transaction, and
 in production Redis writes every change to disk before answering (AOF with appendfsync always, checked at startup by
@@ -80,6 +81,8 @@ from src.core.config import settings
 from src.core.instance import WORKER_ID
 from src.core.moments import as_utc
 from src.core.observability import (
+    DB_COPIES_SUPERSEDED,
+    DB_COPY_SECONDS,
     DB_SYNC_FAILURES,
     DB_SYNC_PENDING,
     GAME_RECORD_FAILURES,
@@ -275,6 +278,16 @@ def clock_datetime(clock: Clock) -> datetime.datetime:
 # The move itself is safe in Redis; the timeout loop leader catches the copy up (sync_pending_games), and the entry
 # leaves the set only when the database holds the version that Redis holds.
 DB_SYNC_PENDING_KEY = "games:db_sync_pending"
+# The field of a finished game's hash restored from its recorded row (_recover_state_from_db): the result is in the
+# database already, so the reconciliation must not take the hash for a finish still to record. A finish whose Redis
+# cleanup failed after the commit (MaxConnectionsError under the load test of 01.01.2027) can leave the game in
+# PENDING_FINISH_KEY with its hash gone; the next read of the state brought the game back from its row with status
+# "completed" and no result, and the pass finished it "again": an error "not a registered outcome" and a second
+# game_over to both players with a draw by adjudication (Sentry REGENCE-API-D).
+DB_RECORDED_FIELD = "db_recorded"
+# The name prefix of a game's copy task (queue_db_copy): the shutdown tells a cancelled copy (queued for the catch-up)
+# from a dropped follow-up (src/main.py).
+DB_COPY_TASK_PREFIX = "db_copy:"
 # How many lagging games one pass of the leader catches up; the rest wait for the next tick (0.5 s).
 DB_SYNC_BATCH = 50
 # The Redis persistence a production server must run with: every write reaches the disk before the reply, so an
@@ -739,6 +752,11 @@ class GameStateManager:
         # reached to pay the outage from the mover's clock while its lock lives.
         self._outage_owed = False
         self.followups_inline = False
+        # The games-table copy after a move, written behind the move (queue_db_copy, task 40.7): the newest copy of each
+        # game still to write, with the moment it was queued, and the games whose copy task runs - one task per game, so
+        # the copies of one game never wait in line for connections and one replaced while it waited is never written.
+        self._db_copy_latest: dict[int, tuple[JsonObject, float]] = {}
+        self._db_copy_running: set[int] = set()
         # The Redis/DB reconciliation the timeout loop runs as its own task (task 39.105): at most one at a time.
         self._reconcile_task: asyncio.Task[None] | None = None
 
@@ -952,10 +970,10 @@ class GameStateManager:
         Restores the game state hash in Redis from the games table (disconnects, draw and rematch offers are not
         saved); the move list moves_uci is replayed from the stored PGN (recovered_moves_uci, task 42.13). For a
         running game it sets active_games, the check deadline and the players' links anew; for a finished one -- the
-        hash lifetime. All of it in one WATCH/MULTI and only while there is no hash (task 43.11): a restoration that
-        lost the race reads the hash that is there, and one whose row changed meanwhile (an abort or a finish that
-        cleared Redis) starts again from the final row. Returns the state or None if the game is not in the DB or a
-        failure occurred.
+        hash lifetime, the recorded result and termination and the mark DB_RECORDED_FIELD. All of it in one WATCH/MULTI
+        and only while there is no hash (task 43.11): a restoration that lost the race reads the hash that is there, and
+        one whose row changed meanwhile (an abort or a finish that cleared Redis) starts again from the final row.
+        Returns the state or None if the game is not in the DB or a failure occurred.
 
         viewer_id - the player whose action asks (owner's review of 11.12.2026): a finished game is brought back only for
         its own players, so nobody can fill Redis with old games by naming ids; None - an internal caller, any game. The
@@ -1016,6 +1034,13 @@ class GameStateManager:
                 # regular finish clears the hash at once.
                 if status_str != "in_progress" and db_game.finished_at is not None:
                     state["ended_at"] = str(int(as_utc(db_game.finished_at).timestamp() * 1000))
+                # A finished game carries its recorded end and the mark that it is recorded (DB_RECORDED_FIELD).
+                if status_str in ("completed", "aborted"):
+                    state[DB_RECORDED_FIELD] = "1"
+                    if db_game.result:
+                        state["result"] = db_game.result
+                    if db_game.termination:
+                        state["termination"] = db_game.termination
                 # The odds with a giver, so a rematch of a restored (finished) game gives them again (re-audit 12.12).
                 if db_game.odds_kind and db_game.odds_giver in ("white", "black"):
                     state["odds_kind"], state["odds_giver"] = db_game.odds_kind, db_game.odds_giver
@@ -1122,17 +1147,24 @@ class GameStateManager:
         """
         Removes the game from Redis after the result is written: the state, the command and move logs, the "player in game"
         marks (only while they still name this game - forget_current_game, task 43.3; with the hash already gone there
-        are no players to read, and a stale mark is overwritten by the player's next game), the clock check deadline.
+        are no players to read, and a stale mark is overwritten by the player's next game), the clock check deadline and
+        the reconciliation entry (PENDING_FINISH_KEY) - every caller has recorded the game first.
+
+        The state and the entry go in one MULTI: all or nothing. Taken apart, a failure between them (MaxConnectionsError
+        under the load test of 01.01.2027) left the entry with the state gone; a read then restored the finished game
+        and the reconciliation announced it again (Sentry REGENCE-API-D). A failed MULTI leaves both, and the entry
+        retries the cleanup (review of #1008).
         """
         state = await self.redis.hgetall(self._get_key(game_id))
         if state:
             await self.forget_current_game(state.get("white_id"), game_id)
             await self.forget_current_game(state.get("black_id"), game_id)
-        await self.redis.delete(self._get_key(game_id))
-        await self.redis.delete(f"game:{game_id}:commands")
-        await self.redis.delete(f"game:{game_id}:moves")
-        await self.redis.srem("active_games", str(game_id))
-        await self.redis.zrem(GAME_DEADLINES_KEY, str(game_id))
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.delete(self._get_key(game_id), f"game:{game_id}:commands", f"game:{game_id}:moves")
+            pipe.srem("active_games", str(game_id))
+            pipe.zrem(GAME_DEADLINES_KEY, str(game_id))
+            pipe.zrem(PENDING_FINISH_KEY, str(game_id))
+            await pipe.execute()
 
     async def forget_current_game(self, user_id: object, game_id: int) -> None:
         """
@@ -1474,6 +1506,65 @@ class GameStateManager:
             "black_time_ms": res.get("black_time_ms"),
             "last_move_at": res.get("now_ms"),
         })
+
+    async def queue_db_copy(self, game_id: int, res: JsonObject) -> None:
+        """
+        The games-table copy after an applied move (sync_authoritative_state_to_db), written behind the move (task 40.7):
+        the move is durable in Redis already (ADR-001), and the copy held the player's socket loop - their next message -
+        while it waited for a database connection; the load test of 01.01.2027 saw the pool at its ceiling while 200
+        games finished. One task per game writes the newest queued copy until none is left: a copy that a newer one of the
+        same game replaced while it waited is skipped (the newer one holds all it had, and _write_db_copy never lets an
+        older version overwrite a newer one anyway), so a burst costs a game one write, not one per move. A failed write
+        queues the game for the catch-up (mark_db_sync_pending), as before. Returns at once (with followups_inline - the
+        test default - after the write). The copies still running at shutdown are awaited with the follow-ups
+        (settle_followups); a process killed before a copy is written leaves the games row behind Redis, as a kill
+        between the broadcast and the copy always did - the state in Redis is the game.
+        """
+        queued = self._db_copy_latest.get(game_id)
+        if queued is not None:
+            DB_COPIES_SUPERSEDED.inc()
+        # Two moves of one game can reach here in either order (two sockets): the newer version stays queued. The time
+        # kept is the oldest unwritten state's, so regence_db_copy_seconds shows how long the row lagged, not the wait
+        # of the copy that replaced it.
+        if queued is None or int(res.get("state_version") or 0) >= int(queued[0].get("state_version") or 0):
+            self._db_copy_latest[game_id] = (res, queued[1] if queued is not None else time.perf_counter())
+        if game_id in self._db_copy_running:
+            return
+        self._db_copy_running.add(game_id)
+        await self._in_background(self._write_queued_db_copies(game_id), f"{DB_COPY_TASK_PREFIX}{game_id}")
+
+    async def _write_queued_db_copies(self, game_id: int) -> None:
+        """
+        The copy task of one game (queue_db_copy): writes the newest queued copy until none is left. Cancelled (a
+        shutdown whose settle_followups ran out of time, src/main.py), it queues the game for the catch-up first - the
+        catch-up copies the state from Redis, so the copy in flight and any queued behind it are not lost.
+        """
+        try:
+            while (queued := self._db_copy_latest.pop(game_id, None)) is not None:
+                res, queued_at = queued
+                await self._write_move_copy(game_id, res)
+                DB_COPY_SECONDS.observe(time.perf_counter() - queued_at)
+        except asyncio.CancelledError:
+            self._db_copy_latest.pop(game_id, None)
+            try:
+                await asyncio.shield(self.mark_db_sync_pending(game_id))
+            except Exception:
+                logger.exception("Could not queue game %s for the database catch-up at a cancelled copy", game_id)
+            raise
+        finally:
+            self._db_copy_running.discard(game_id)
+
+    async def _write_move_copy(self, game_id: int, res: JsonObject) -> None:
+        """One copy in its own short session; a failure is logged and the game queued for the catch-up."""
+        try:
+            async with AsyncSessionLocal() as db:
+                await self.sync_authoritative_state_to_db(db, game_id, res)
+        except Exception:
+            logger.exception("Could not copy game %s to the database after a move; queued for catch-up", game_id)
+            try:
+                await self.mark_db_sync_pending(game_id)
+            except Exception:
+                logger.exception("Could not queue game %s for the database catch-up", game_id)
 
     async def copy_clock_to_db(self, db: AsyncSession, game_id: int, state: JsonObject) -> bool:
         """
@@ -1960,8 +2051,7 @@ class GameStateManager:
         if db_game.status in (GameStatus.COMPLETED, GameStatus.ABORTED):
             await db.commit()  # release the lock
             # The result is already recorded (a repeated call or reconciliation after a failure between the commit and
-            # the Redis cleanup) -- it is enough to remove the leftover state.
-            await self._mark_finished_in_db(game_id)
+            # the Redis cleanup) -- it is enough to remove the leftover state and its entry (clear_game_state).
             await self.clear_game_state(game_id)
             return {
                 "white_delta": db_game.white_rating_delta or 0,
@@ -2033,10 +2123,18 @@ class GameStateManager:
                 db_game.state_version = int(state["state_version"])
             if state.get("board_fen"):
                 db_game.board_fen = state["board_fen"]
-            if state.get("white_time_ms"):
-                db_game.white_time_ms = int(state["white_time_ms"])
-            if state.get("black_time_ms"):
-                db_game.black_time_ms = int(state["black_time_ms"])
+            # Present, not truthy (task 39.251): a flagged side's clock is 0 and must reach the row.
+            for side in ("white_time_ms", "black_time_ms"):
+                if state.get(side) not in (None, ""):
+                    setattr(db_game, side, int(state[side]))
+            # The side to move and the last move's time too (task 40.7): the game-ending move queues no copy of its own
+            # (websockets._make_move) - the finish writes the whole final state from Redis in one locked transaction.
+            # The side to move comes from the final position: a game-ending move leaves the state's "turn" unchanged.
+            fen_fields = str(state.get("board_fen") or "").split()
+            if len(fen_fields) > 1 and fen_fields[1] in ("w", "b"):
+                db_game.turn = fen_fields[1]
+            if state.get("last_move_at"):
+                db_game.last_move_at = int(state["last_move_at"])
             if not final_pgn:
                 final_pgn = state.get("pgn")
 
@@ -2107,10 +2205,9 @@ class GameStateManager:
         # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
         # would take the already-recorded branch and the follow-up (anti-cheat, analysis) would never run. A leftover
         # state stays in the pending registry; the reconciliation clears it through that branch. The registry entry goes
-        # last (review of #1008): taken out before a failed clear, nothing would ever retry the leftover state.
+        # with the state, in one transaction (clear_game_state; review of #1008): never before a failed clear.
         try:
             await self.clear_game_state(game_id)
-            await self._mark_finished_in_db(game_id)
         except Exception:
             logger.exception("Game %s is recorded, but its Redis cleanup failed; the reconciliation will clear it", game_id)
 
@@ -2649,10 +2746,16 @@ class GameStateManager:
     async def _finish_pending_game(self, game_id: int, manager: GameNotifier | None = None) -> str | None:
         """
         Completes one game from the reconciliation registry by its result in Redis and notifies the players.
-        Returns "finished", "aborted" or None if there is nothing to complete (the registry entry was removed).
+        Returns "finished", "aborted" or None if there is nothing to complete (the registry entry was removed) - also
+        for a hash restored from its recorded row (DB_RECORDED_FIELD): the result is in the database already.
         """
         raw = await self.redis.hgetall(self._get_key(game_id))
         status = raw.get("status") if raw else None
+        if raw and raw.get(DB_RECORDED_FIELD):
+            # Restored from its recorded row: nothing to record and nothing to announce again.
+            logger.info("Game %s is recorded already: its pending finish is dropped", game_id)
+            await self.redis.zrem(PENDING_FINISH_KEY, str(game_id))
+            return None
 
         if status == "completed":
             result, termination = recorded_end(game_id, raw.get("result"), raw.get("termination"))

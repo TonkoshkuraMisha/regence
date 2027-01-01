@@ -7,6 +7,7 @@ The advice is the pure function advice_code: the server gives a code (weekly.adv
 """
 
 from datetime import UTC, date, datetime, timedelta
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,7 +66,7 @@ async def build(db: AsyncSession, user: User, now: datetime | None = None) -> Js
             else:
                 losses += 1
         rating_delta += (white_delta if mine_white else black_delta) or 0
-        days.add(workout.day_of(finished_at))
+        days.add(workout.day_of(cast(datetime, finished_at)))  # finished_at >= since: never NULL
 
     attempts = (await db.execute(
         select(PuzzleAttempt.solved, PuzzleAttempt.created_at).where(

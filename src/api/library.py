@@ -4,6 +4,7 @@ public collections are visible; one's own private ones - to the owner, service o
 """
 
 import random
+from typing import cast
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import PlainTextResponse
@@ -155,7 +156,7 @@ async def structure_quiz(count: int = Query(10, ge=1, le=20), seed: int | None =
         .where(LibraryGame.structure.is_not(None), LibraryGame.start_fen.is_(None), _visible_game(None))
         .order_by(func.random()).limit(count * 4)
     )).all()
-    questions = structure_quiz_service.build([(r[0], r[1], r[2]) for r in rows], count, rng)
+    questions = structure_quiz_service.build([(r[0], cast(str, r[1]), r[2]) for r in rows], count, rng)  # structure NOT NULL
     return {"questions": [{"fen": q.fen, "answer": q.answer, "options": q.options, "game_id": q.game_id, "ply": q.ply}
                           for q in questions]}
 

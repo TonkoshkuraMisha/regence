@@ -9,18 +9,19 @@ light work has pools of its own now, so heavy work can never take their threads,
 few slow push endpoints or a broker outage can never make a sign-in wait; NETWORK for publishes, SMTP and pushes, each
 bounded by its own timeout. The rest stays on the default pool.
 
-run_hashing / run_network keep the caller's context variables in the thread, as asyncio.to_thread does (engine_pool and
-the log context read them). A pool starts its threads only on first use: nothing in a Celery worker's parent process
-submits to them before the fork (its only hook starts the metrics server), so every child gets fresh pools - keep it so.
-Used by: src/core/security.py (hashing), src/services/task_dispatch.py (publishing), mailer.py (SMTP), web_push.py
-(sending). tests/test_executors.py checks that these use them and that a busy pool does not stall another.
+run_hashing / run_network / submit_network keep the caller's context variables in the thread, as asyncio.to_thread does
+(engine_pool and the log context read them). A pool starts its threads only on first use: nothing in a Celery worker's
+parent process submits to them before the fork (its only hook starts the metrics server), so every child gets fresh
+pools - keep it so. Used by: src/core/security.py (hashing), src/services/task_dispatch.py (publishing), mailer.py
+(SMTP), web_push.py (sending). tests/test_executors.py checks that these use them and that a busy pool does not stall
+another.
 """
 
 import asyncio
 import contextvars
 import functools
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 # Password hashes at once: security.PASSWORD_HASH_CONCURRENCY lets in this many, so a hash never waits for a thread.
 HASHING_THREADS = 2
@@ -46,3 +47,12 @@ async def run_hashing[**P, R](func: Callable[P, R], /, *args: P.args, **kwargs: 
 async def run_network[**P, R](func: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> R:
     """A short blocking network call (a publish, an SMTP send, a push), on its own pool, with the caller's context."""
     return await _run(NETWORK, func, *args, **kwargs)
+
+
+def submit_network[**P, R](func: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> Future[R]:
+    """
+    run_network's call as a plain future, for a caller that may withdraw it: Future.cancel() takes a call the pool has
+    not started out of its queue at once (cancelling an awaiting task only asks, on the loop's next turn - meanwhile a
+    freed thread may start it; task_dispatch._publish, task 39.250).
+    """
+    return NETWORK.submit(functools.partial(contextvars.copy_context().run, func, *args, **kwargs))

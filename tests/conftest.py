@@ -84,6 +84,11 @@ def event_loop():
 
 @pytest.fixture(autouse=True)
 async def setup_database():
+    # A fresh connection for every test (task 39.247): the in-memory database lives in one pooled connection, and since
+    # SQLAlchemy 2.1 its asyncio adapter holds an asyncio.Lock, bound to the event loop of the first test that waited on
+    # it - every test runs on its own loop, so a later one failed with "bound to a different event loop". The schema is
+    # rebuilt below anyway.
+    await test_engine.dispose()
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield
@@ -602,6 +607,11 @@ def inline_followups(monkeypatch):
     """
     from src.services.game_state import state_manager
     monkeypatch.setattr(state_manager, "followups_inline", True)
+    # The copy queue after a move (task 40.7) and the background tasks start empty in every test: a test that failed
+    # with a copy waiting must not make a later one skip its copy or wait for ever.
+    monkeypatch.setattr(state_manager, "_db_copy_latest", {})
+    monkeypatch.setattr(state_manager, "_db_copy_running", set())
+    monkeypatch.setattr(state_manager, "_followups", set())
 
 
 @pytest.fixture(autouse=True)
