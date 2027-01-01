@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.20.9"
+    VERSION: str = "0.20.10"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -235,7 +235,8 @@ class Settings(BaseSettings):
     WEB_PUSH_SUBJECT: str = "https://regence.club"
 
     # Observability (src/core/observability.py): Sentry is off while SENTRY_DSN is empty.
-    # The share of requests with performance tracing: 0 - errors only.
+    # The share of requests with performance tracing: 0 - errors only, and tracing is then off altogether (no spans are
+    # built, src/core/observability.init_sentry).
     SENTRY_DSN: str = ""
     SENTRY_TRACES_SAMPLE_RATE: float = 0.0
     # Logs (src/core/logging_setup.py): the format json / text / auto (json in production), the level, an optional file
