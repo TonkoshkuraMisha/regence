@@ -1064,7 +1064,9 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
   move 16.9 ms on average (was 51.7), `resign` 0.33 s (was 0.73), `accept_invite` 0.38 s (was 0.64), no errors. In the
   steady seconds the API took 1-1.2 cores (was 1.5-1.75) and PostgreSQL 6-12 % (was 20-30 %). The slow moves are left in
   the start window (p95 137 ms) and the finish window (p95 291 ms), where the analysis worker's full core met the API's
-  burst. Hence the engine workers' lower CPU weight (`ENGINE_CPU_SHARES`).
+  burst. Hence the engine workers' lower CPU weight (`ENGINE_CPU_SHARES`) - a hypothesis until run 12 measures it: a
+  weight changes nothing unless the host is actually short, and the demand measured was close to the 4 cores, not
+  clearly over.
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.
