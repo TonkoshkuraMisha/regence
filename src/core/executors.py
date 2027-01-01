@@ -14,7 +14,8 @@ run_hashing / run_network / submit_network keep the caller's context variables i
 parent process submits to them before the fork (its only hook starts the metrics server), so every child gets fresh
 pools - keep it so. Used by: src/core/security.py (hashing), src/services/task_dispatch.py (publishing), mailer.py
 (SMTP), web_push.py (sending). tests/test_executors.py checks that these use them and that a busy pool does not stall
-another. """
+another.
+"""
 
 import asyncio
 import contextvars
