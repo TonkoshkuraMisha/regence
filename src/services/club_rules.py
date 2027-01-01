@@ -38,7 +38,8 @@ MAX_ITEMS = 12
 # How many latest homeworks the club page shows.
 ASSIGNMENTS_SHOWN = 30
 # How many homeworks one club gets in a day (task 39.245): each one notifies (and pushes to) every student, so the cap
-# bounds what one coach can send to up to MAX_STUDENTS players; a lesson day rarely needs more than two or three.
+# bounds what one coach can send to up to MAX_STUDENTS players; a lesson day rarely needs more than two or three. A
+# deleted homework counts too (task 39.248): its notifications were sent.
 ASSIGNMENTS_PER_DAY = 10
 ASSIGNMENTS_WINDOW = timedelta(days=1)
 # How many listed clubs the public catalogue shows, the biggest first (task 26.2).

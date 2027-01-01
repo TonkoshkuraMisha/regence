@@ -3,7 +3,8 @@ A report on every channel where players write for others (task 46.2, S-8 of the 
 and description, a club homework, a team name (POST /moderation/reports/text with "club:", "homework:", "team:") and a
 study room message (POST /moderation/reports with study_code). The text is copied into the request; only what the
 reporter can see is reportable; a moderator's hide replaces a club or team name with the neutral "#<id>" that a player
-cannot choose, clears the club description and deletes the homework; a study message is verified against the room.
+cannot choose, clears the club description and erases the homework (it still counts toward the club's day, task
+39.248); a study message is verified against the room.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -100,7 +101,11 @@ async def test_homework_report_and_hide(client, db_session, token_user_1, token_
     report = await db_session.scalar(select(Report).where(Report.id == created.json()["id"]))
     assert report.message_text == "Pins\nBad note"
     _hide_first(client, moderator)
-    assert await db_session.scalar(select(ClubAssignment.id).where(ClubAssignment.id == homework["id"])) is None
+    # Erased, not deleted (task 39.248): a hide must not give the coach a notification slot back.
+    row = await db_session.scalar(select(ClubAssignment).where(ClubAssignment.id == homework["id"])
+                                  .execution_options(populate_existing=True))
+    assert row.deleted_at is not None and (row.title, row.note, row.items) == ("", "", [])
+    assert _report_text(client, token_user_2, subject).status_code == 404   # nothing left to judge
 
 
 async def test_team_name_report_hide_and_reserved_prefix(client, db_session, token_user_1, outsider, moderator):

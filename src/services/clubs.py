@@ -653,17 +653,20 @@ async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, not
 
 async def unassign(db: AsyncSession, coach: User, club_id: int, assignment_id: int) -> None:
     """
-    The coach deletes a homework: its text and exercises go at once, the emptied row stays until it is outside the day's
-    window - it still counts toward club_rules.ASSIGNMENTS_PER_DAY, since its notifications were sent (task 39.248: a
-    real delete let a create-delete loop notify every student without end). The club's emptied rows already outside
-    the window are purged here.
+    The coach deletes a homework (ClubAssignment.erase): its text and exercises go at once, the emptied row stays until
+    it is outside the day's window - it still counts toward club_rules.ASSIGNMENTS_PER_DAY, since its notifications were
+    sent (task 39.248: a real delete let a create-delete loop notify every student without end); the title stays in the
+    notifications already sent. The club's emptied rows already outside the window - this one included - are purged
+    here. The row is locked: a second delete at once (a double click, two tabs) waits and is not found.
     """
     club = await _coached(db, club_id, coach)
-    row = await db.get(ClubAssignment, assignment_id)
+    row = await db.scalar(select(ClubAssignment).where(ClubAssignment.id == assignment_id).with_for_update()
+                          .execution_options(populate_existing=True))
     if row is None or row.club_id != club.id or row.deleted_at is not None:
         raise DomainError("club_assignment_not_found")
     now = _now()
-    row.deleted_at, row.title, row.note, row.items, row.due_at = now, "", "", [], None
+    row.erase(now)
+    await db.flush()  # the purge below must see this row erased (sessions do not autoflush)
     await db.execute(delete(ClubAssignment).where(
         ClubAssignment.club_id == club.id, ClubAssignment.deleted_at.is_not(None),
         ClubAssignment.created_at <= now - club_rules.ASSIGNMENTS_WINDOW).execution_options(synchronize_session=False))

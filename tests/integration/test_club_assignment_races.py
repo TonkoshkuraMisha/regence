@@ -66,3 +66,52 @@ async def test_two_homeworks_at_once_cannot_both_take_the_last_place(pg, monkeyp
     assert (await first, await second) == ("given", "club_assignments_daily")
     async with pg() as db:
         assert await db.scalar(select(func.count()).select_from(ClubAssignment)) == 1
+
+
+
+async def test_two_deletes_of_an_old_homework_at_once_one_deletes_the_other_is_not_found(pg, monkeypatch):
+    """
+    Review of #1920: a double click on an old homework. Without the row lock both read it undeleted; the first erased
+    it, the second's purge removed the row and its own UPDATE then matched nothing (StaleDataError - a 500). The second
+    delete waits on the row's lock, then finds the homework gone.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    async with pg() as db:
+        coach = User(username="race_delete_coach", hashed_password="pw")
+        db.add(coach)
+        await db.commit()
+        club_id = (await clubs.create(db, coach, name="Delete race club", about=None))["id"]
+        homework_id = (await clubs.assign(db, coach, club_id, title="Old", note=None, due_at=None, items=ITEMS))["id"]
+        coach_id = coach.id
+    later = datetime.now(UTC) + timedelta(days=3)          # the homework is outside the window: the delete purges it
+    monkeypatch.setattr(clubs, "_now", lambda: later)
+    held, release = asyncio.Event(), asyncio.Event()
+
+    async def delete(hold: bool) -> str:
+        async with pg() as db:
+            if hold:                                        # the first delete stops with the row locked and erased
+                flush = db.flush
+
+                async def flush_then_hold(*args, **kwargs):
+                    await flush(*args, **kwargs)
+                    held.set()
+                    await release.wait()
+
+                db.flush = flush_then_hold
+            try:
+                await clubs.unassign(db, await db.get(User, coach_id), club_id, homework_id)
+            except DomainError as exc:
+                return exc.code
+            return "deleted"
+
+    first = asyncio.create_task(delete(hold=True))
+    await held.wait()
+    second = asyncio.create_task(delete(hold=False))
+    try:
+        assert await another_waits_on_a_lock(pg), "the second delete did not wait for the first"
+    finally:
+        release.set()
+    assert (await first, await second) == ("deleted", "club_assignment_not_found")
+    async with pg() as db:
+        assert await db.get(ClubAssignment, homework_id) is None

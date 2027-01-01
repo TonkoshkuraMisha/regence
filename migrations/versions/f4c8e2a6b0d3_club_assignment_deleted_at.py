@@ -5,8 +5,8 @@ Revises: e3b7d1a5c9f2
 Create Date: 2027-01-01 06:00:00.000000
 
 A real delete took a homework out of the count of club_rules.ASSIGNMENTS_PER_DAY, so a create-delete loop notified every
-student of the club without end. The coach's delete now empties the row and stamps this column; the row is purged once
-outside the day's window (src/services/clubs.unassign). A nullable column with no default: adding it rewrites nothing.
+student of the club without end. The coach's delete now empties the row and stamps this column; the club's next delete
+purges such rows once outside the day's window (src/services/clubs.unassign). A nullable column with no default: adding it rewrites nothing.
 """
 from collections.abc import Sequence
 
