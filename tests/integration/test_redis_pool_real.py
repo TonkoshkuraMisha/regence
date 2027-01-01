@@ -42,5 +42,7 @@ async def test_more_commands_in_flight_than_redis_py_default_cap_all_succeed():
         )
         errors = [r for r in results if isinstance(r, BaseException)]
         assert not errors, f"{len(errors)} of {IN_FLIGHT} commands failed, first: {errors[0]!r}"
+        # Proof, not argument: the commands really held more connections at once than redis-py's default cap.
+        assert len(client.connection_pool._available_connections) > 100
     finally:
         await client.aclose()
