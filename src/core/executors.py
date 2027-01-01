@@ -9,8 +9,8 @@ light work has pools of its own now, so heavy work can never take their threads,
 few slow push endpoints or a broker outage can never make a sign-in wait; NETWORK for publishes, SMTP and pushes, each
 bounded by its own timeout. The rest stays on the default pool.
 
-run_hashing / run_network / submit_network keep the caller's context variables in the thread, as asyncio.to_thread does (engine_pool and
-the log context read them). A pool starts its threads only on first use: nothing in a Celery worker's parent process
+run_hashing / run_network / submit_network keep the caller's context variables in the thread, as asyncio.to_thread
+does (engine_pool and the log context read them). A pool starts its threads only on first use: nothing in a Celery worker's parent process
 submits to them before the fork (its only hook starts the metrics server), so every child gets fresh pools - keep it so.
 Used by: src/core/security.py (hashing), src/services/task_dispatch.py (publishing), mailer.py (SMTP), web_push.py
 (sending). tests/test_executors.py checks that these use them and that a busy pool does not stall another.
