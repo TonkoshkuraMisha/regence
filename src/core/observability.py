@@ -478,9 +478,17 @@ class PhaseTimer:
         self._histogram = histogram
         self._last = time.perf_counter()
         self._laps: list[tuple[str, float]] = []
+        self.closed = False
+
+    def close(self) -> None:
+        """Ends the timer: later laps are ignored (a task that outlived the timed work holds it through its context)."""
+        self.closed = True
+        self._laps.clear()
 
     def lap(self, phase: str) -> None:
-        """Notes the time since the last lap under this phase and starts the next one."""
+        """Notes the time since the last lap under this phase and starts the next one; nothing once closed."""
+        if self.closed:
+            return
         now = time.perf_counter()
         self._laps.append((phase, now - self._last))
         self._last = now

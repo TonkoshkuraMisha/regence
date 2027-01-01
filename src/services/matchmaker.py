@@ -289,12 +289,16 @@ def _odds_start(invite: JsonObject, creator_id: int, white_id: int) -> JsonObjec
 
 
 
-# The steps of a game's start, timed into regence_game_start_phase_seconds (task 40.7, load run 11): invite - taking a
-# private invitation and its contact checks; reserve - the drain check, both players' start reservations and the
-# not-in-game checks (accept_challenge: up to the take of the challenge); accounts - both accounts read open; queues -
-# both players off the queues and other games' spectator lists; create - the game row and its commit; redis_state - the
-# live state in Redis; notify - match_found to both players. A start refused on the way reports nothing.
-START_PHASES = ("invite", "reserve", "accounts", "queues", "create", "redis_state", "notify")
+# The steps of a game's start, timed into regence_game_start_phase_seconds (task 40.7, load run 11). Each name means one
+# kind of work on every path: invite - the drain check, the acceptor's not-in-game check, taking a private invitation and
+# its contact checks (Redis and PostgreSQL); challenge - accept_challenge up to the take of the challenge: reservations,
+# the challenger's preferences, the acceptor's rating, the block and account reads and the take (Redis and PostgreSQL);
+# reserve - start_pvp_game's drain check, reservations and not-in-game checks (Redis only); accounts - both accounts read
+# open; queues - both players off the queues and other games' spectator lists; create - the game row and its commit;
+# redis_state - the live state in Redis; notify - match_found and the lag-probe pings to both players. An arena round's
+# game (launch_prepared_game) reports queues, redis_state and notify only: its row is committed with the whole round. A
+# start refused on the way reports nothing.
+START_PHASES = ("invite", "challenge", "reserve", "accounts", "queues", "create", "redis_state", "notify")
 _start_phases: ContextVar[PhaseTimer | None] = ContextVar("start_phases", default=None)
 
 
@@ -308,11 +312,14 @@ def _start_lap(phase: str) -> None:
 def _timed_start[**P, R](start: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
     """
     Times a start's steps (START_PHASES): the outermost timed call owns the timer and reports it when the start
-    succeeds; a start that calls another (an invitation starts through start_pvp_game) laps into the same timer.
+    succeeds; a start that calls another (an invitation starts through start_pvp_game) laps into the same timer. The
+    timer is closed when its start ends, so a task begun inside the start (it copies the context) never laps into it
+    later, and a start that task makes times itself.
     """
     @functools.wraps(start)
     async def timed(*args: P.args, **kwargs: P.kwargs) -> R:
-        if _start_phases.get() is not None:
+        outer = _start_phases.get()
+        if outer is not None and not outer.closed:
             return await start(*args, **kwargs)
         timer = PhaseTimer(GAME_START_PHASE_SECONDS)
         token = _start_phases.set(timer)
@@ -321,6 +328,7 @@ def _timed_start[**P, R](start: Callable[P, Awaitable[R]]) -> Callable[P, Awaita
             timer.report()
             return result
         finally:
+            timer.close()
             _start_phases.reset(token)
     return timed
 
@@ -1224,6 +1232,7 @@ class Matchmaker:
             raise MatchmakingError("players_busy") from exc
         return {**created, "base_time_ms": base_ms, "increment_ms": inc_ms}
 
+    @_timed_start
     async def launch_prepared_game(
             self, created: JsonObject, connection_manager: ConnectionManager | None, arena: JsonObject | None,
     ) -> JsonObject:
@@ -1233,6 +1242,7 @@ class Matchmaker:
         for uid in (int(created["white_id"]), int(created["black_id"])):
             await self.leave_queue(uid)
             await ws_manager.remove_user_from_all_spectating(uid)
+        _start_lap("queues")
         return await self._launch(created, int(created["base_time_ms"]), int(created["increment_ms"]),
                                   connection_manager, arena)
 
@@ -1376,7 +1386,7 @@ class Matchmaker:
                 if not await self._account_open(session, c_id):
                     await self.leave_queue(c_id)
                     raise MatchmakingError("challenge_gone")
-                _start_lap("reserve")
+                _start_lap("challenge")
 
                 try:
                     started = await self._start_reserved_game(
