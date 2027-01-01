@@ -50,6 +50,26 @@ async def test_an_aborted_game_leaves_nothing_in_redis(pg, real_redis, monkeypat
     assert not await real_redis.sismember("active_games", str(game_id))
 
 
+async def test_a_finish_takes_the_state_and_its_reconciliation_entry_together(pg, real_redis, monkeypatch):
+    """
+    The cleanup after a finish is one MULTI on real Redis (Sentry REGENCE-API-D, 01.01.2027): the state, the logs, the
+    deadline and the reconciliation entry all go. Apart, the entry outlived the state and the game was announced again.
+    """
+    from src.services.game_state import GAME_DEADLINES_KEY, PENDING_FINISH_KEY
+    monkeypatch.setattr("src.services.game_state.AsyncSessionLocal", pg)
+    game_id, white, black = await _players_and_game(pg)
+    await state_manager.initialize_game(game_id, white, black, 180_000, 0)
+    await state_manager.claim_game_end(game_id, "1-0", "resignation")
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(game_id)) is not None
+    async with pg() as db:
+        await state_manager.finish_game(db, game_id, "1-0", termination="resignation")
+    keys = [f"game:{game_id}:state", f"game:{game_id}:commands", f"game:{game_id}:moves"]
+    assert [await real_redis.exists(key) for key in keys] == [0] * len(keys)
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(game_id)) is None
+    assert await real_redis.zscore(GAME_DEADLINES_KEY, str(game_id)) is None
+    assert not await real_redis.sismember("active_games", str(game_id))
+
+
 async def test_clearing_an_old_game_keeps_the_players_next_game(real_redis):
     await state_manager.initialize_game(7401, 71, 72, 180_000, 0)
     await real_redis.set("user:71:current_game", "7402")         # player 71 is already in the next game

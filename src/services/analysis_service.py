@@ -381,6 +381,13 @@ class GameDataNotFoundError(DomainError, LookupError):
     """The game or its PGN does not exist."""
 
 
+class GameGoneError(GameDataNotFoundError):
+    """
+    The game's row does not exist at all (deleted after its review was queued - the load-test cleanup, task 40.7): the
+    background review has nothing to do, which is not a failure. The same answer to a client (pgn_not_found).
+    """
+
+
 _FINISHED_STATUSES = (GameStatus.COMPLETED, GameStatus.ABORTED)
 
 
@@ -516,7 +523,9 @@ class AnalysisService:
         """
         result = await db.execute(select(Game).where(Game.id == game_id))
         game = result.scalars().first()
-        if not game or not game.pgn:
+        if not game:
+            raise GameGoneError("pgn_not_found", game_id=game_id)
+        if not game.pgn:
             raise GameDataNotFoundError("pgn_not_found", game_id=game_id)
         ensure_game_finished(game)
 
