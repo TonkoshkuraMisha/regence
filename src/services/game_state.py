@@ -2123,10 +2123,10 @@ class GameStateManager:
                 db_game.state_version = int(state["state_version"])
             if state.get("board_fen"):
                 db_game.board_fen = state["board_fen"]
-            if state.get("white_time_ms"):
-                db_game.white_time_ms = int(state["white_time_ms"])
-            if state.get("black_time_ms"):
-                db_game.black_time_ms = int(state["black_time_ms"])
+            # Present, not truthy (task 39.251): a flagged side's clock is 0 and must reach the row.
+            for side in ("white_time_ms", "black_time_ms"):
+                if state.get(side) not in (None, ""):
+                    setattr(db_game, side, int(state[side]))
             # The side to move and the last move's time too (task 40.7): the game-ending move queues no copy of its own
             # (websockets._make_move) - the finish writes the whole final state from Redis in one locked transaction.
             # The side to move comes from the final position: a game-ending move leaves the state's "turn" unchanged.
