@@ -527,7 +527,10 @@ the owner's Drive, encrypted on the server before it leaves (an rclone `crypt` r
 stay readable with a `.bin` ending, contents do not; the crypt password is kept by the owner - without it the copy
 cannot be read). Drive has no lifecycle rules, so `BACKUP_OFFSITE_PRUNE=1` makes the service delete the copy's files older
 than `BACKUP_OFFSITE_KEEP_DAYS` once a day, right before the check (`offsite.sh prune`), and only when the copy holds a
-snapshot and a base backup younger than 2 days. Set `BACKUP_OFFSITE_KEEP_DAYS` above `BACKUP_KEEP_DAYS` + 1 (local
+snapshot and a base backup younger than 2 days and no more than `BACKUP_OFFSITE_PRUNE_MAX_PCT` (50) percent of its files
+would go (a server clock that jumped ahead makes every file look old; a daily prune takes about one file in
+`BACKUP_OFFSITE_KEEP_DAYS`, so the alert "nothing was pruned ... more than 50%" means: check `date` on the server first;
+after a deliberate long pause in pruning run `offsite.sh prune` once with `BACKUP_OFFSITE_PRUNE_MAX_PCT=100`). Set `BACKUP_OFFSITE_KEEP_DAYS` above `BACKUP_KEEP_DAYS` + 1 (local
 files live a day past their limit, and a file the copy deletes while the server still keeps it is sent again). The key
 holds the right to delete, the price of this storage. Deleted files go to Drive's trash for 30 days (an undo), so the
 copy takes up to twice its size on the account.
