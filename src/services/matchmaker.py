@@ -367,7 +367,7 @@ class Matchmaker:
         held = {uid: game_id for uid in user_ids if (game_id := await self._state_manager.get_active_game_id(uid))}
         slots = (await session.execute(
             select(ActiveGamePlayer.user_id, ActiveGamePlayer.game_id).where(ActiveGamePlayer.user_id.in_(user_ids))
-        )).tuples().all()
+        )).all()
         candidates = {(uid, game_id) for uid, game_id in [*held.items(), *slots]}
         live = set((await session.scalars(select(Game.id).where(
             Game.id.in_({game_id for _, game_id in candidates}), Game.status == GameStatus.IN_PROGRESS))).all())

@@ -70,7 +70,7 @@ async def _members(db: AsyncSession, club_id: int) -> list[tuple[User, ClubMembe
         select(User, ClubMember).join(ClubMember, ClubMember.user_id == User.id)
         .where(ClubMember.club_id == club_id, ClubMember.pending_guardian.is_(False), *account_state.open_account())
         .order_by(User.username))
-    return [(user, member) for user, member in rows.tuples().all()]
+    return [(user, member) for user, member in rows.all()]
 
 
 def shown(user: User, member: ClubMember) -> bool:
@@ -218,7 +218,7 @@ async def table(db: AsyncSession, club_id: int, key: str | None, now: datetime |
             select(Game.white_player_id, Game.black_player_id, Game.result).where(
                 or_(Game.white_player_id.in_(ids), Game.black_player_id.in_(ids)),
                 finished(), Game.finished_at >= since))
-        for white_id, black_id, result in games.tuples().all():
+        for white_id, black_id, result in games.all():
             for uid, as_white in ((white_id, True), (black_id, False)):
                 if uid in counts:
                     counts[uid]["games"] += 1

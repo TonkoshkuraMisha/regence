@@ -188,7 +188,7 @@ async def _swiss_past_every_slack(pg, monkeypatch, prefix: str) -> tuple[int, in
         assert await _join(pg, root_id, user_id) == "ok"
     async with pg() as db:
         seats = dict((await db.execute(select(ArenaPlayer.user_id, ArenaPlayer.arena_id).where(
-            ArenaPlayer.user_id.in_(users)))).tuples().all())
+            ArenaPlayer.user_id.in_(users)))).all())
     second_id = seats[users[2]]
     assert [seats[u] == root_id for u in users[:6]] == [True, True, False, False, False, True]
     assert {seats[u] for u in users[2:5]} == {second_id}
@@ -269,6 +269,6 @@ async def test_two_entrants_past_the_slack_at_once_open_one_division(pg, monkeyp
         numbers = list((await db.execute(select(Arena.division).where(
             (Arena.id == root_id) | (Arena.parent_id == root_id)))).scalars())
         seats = dict((await db.execute(select(ArenaPlayer.user_id, ArenaPlayer.arena_id).where(
-            ArenaPlayer.user_id.in_(users)))).tuples().all())
+            ArenaPlayer.user_id.in_(users)))).all())
     assert sorted(numbers) == [1, 2]
     assert [seats[u] == root_id for u in users] == [True, True, False, False, False]

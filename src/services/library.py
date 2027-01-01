@@ -235,7 +235,7 @@ async def import_games(db: AsyncSession, collection: LibraryCollection, games: I
         hashes = {game.moves_hash for game in pending}
         known = dict((await db.execute(
             select(LibraryGame.moves_hash, LibraryGame.id).where(LibraryGame.moves_hash.in_(hashes))
-        )).tuples().all())
+        )).all())
         linked = set((await db.execute(
             select(LibraryGameCollection.game_id).where(LibraryGameCollection.collection_id == collection.id,
                                                         LibraryGameCollection.game_id.in_(known.values()))

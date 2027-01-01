@@ -85,17 +85,17 @@ async def _visible(db: AsyncSession, viewer_id: int | None, games: list[LiveGame
 async def top_boards(db: AsyncSession, arena_id: int, viewer_id: int | None) -> list[JsonObject]:
     """The arena's top boards for this viewer, best first (see the module docstring)."""
     rows = (await db.execute(select(ArenaGame.game_id, ArenaGame.white_id, ArenaGame.black_id).where(
-        ArenaGame.arena_id == arena_id, ArenaGame.result.is_(None)))).tuples().all()
+        ArenaGame.arena_id == arena_id, ArenaGame.result.is_(None)))).all()
     games = await _visible(db, viewer_id, [LiveGame(int(g), int(w), int(b)) for g, w, b in rows])
     if not games:
         return []
     players = {uid for game in games for uid in (game.white_id, game.black_id)}
     scores = {int(uid): int(score or 0) for uid, score in (await db.execute(
         select(ArenaPlayer.user_id, ArenaPlayer.score).where(
-            ArenaPlayer.arena_id == arena_id, ArenaPlayer.user_id.in_(players)))).tuples().all()}
+            ArenaPlayer.arena_id == arena_id, ArenaPlayer.user_id.in_(players)))).all()}
     ranked = rank_boards(games, scores, limit=len(games))
     users = {int(uid): (name, bool(bot)) for uid, name, bot in (await db.execute(
-        select(User.id, User.username, User.is_bot).where(User.id.in_(players)))).tuples().all()}
+        select(User.id, User.username, User.is_bot).where(User.id.in_(players)))).all()}
     await end_reads(db)     # the pool connection is not held while the game states are read from Redis
     now_ms = state_manager.clock.now_ms()   # the injected clock (ADR-002), as every clock read
     boards: list[JsonObject] = []
@@ -135,10 +135,10 @@ async def player_games(db: AsyncSession, arena_id: int, username: str, viewer_id
     ).order_by(ArenaGame.id))).scalars().all()
     opponents = {row.black_id if row.white_id == user_id else row.white_id for row in rows}
     names = {int(uid): (uname, bool(bot)) for uid, uname, bot in (await db.execute(
-        select(User.id, User.username, User.is_bot).where(User.id.in_(opponents)))).tuples().all()} if opponents else {}
+        select(User.id, User.username, User.is_bot).where(User.id.in_(opponents)))).all()} if opponents else {}
     ratings = {int(uid): int(rating or 0) for uid, rating in (await db.execute(
         select(ArenaPlayer.user_id, ArenaPlayer.rating).where(
-            ArenaPlayer.arena_id == arena_id, ArenaPlayer.user_id.in_(opponents)))).tuples().all()} if opponents else {}
+            ArenaPlayer.arena_id == arena_id, ArenaPlayer.user_id.in_(opponents)))).all()} if opponents else {}
     games: list[JsonObject] = []
     for row in rows:
         white = row.white_id == user_id

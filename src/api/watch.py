@@ -127,7 +127,7 @@ async def bot_games(db: AsyncSession = Depends(get_db), viewer: User | None = De
     if not rows:
         return []
     ids = {int(row["user_id"]) for row in rows}
-    names = dict((await db.execute(select(User.id, User.username).where(User.id.in_(ids)))).tuples().all())
+    names = dict((await db.execute(select(User.id, User.username).where(User.id.in_(ids)))).all())
     hidden = await kid_mode.hidden_kids(db, viewer.id if viewer else None, ids)
     if viewer is not None:
         hidden |= await contact_rules.blocked_among(db, viewer.id, ids)

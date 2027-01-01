@@ -50,10 +50,10 @@ async def _views(db: AsyncSession, posts: Sequence[Post], viewer: User | None) -
         return []
     ids = [p.id for p in posts]
     likes = dict((await db.execute(
-        select(PostLike.post_id, func.count()).where(PostLike.post_id.in_(ids)).group_by(PostLike.post_id))).tuples().all())
+        select(PostLike.post_id, func.count()).where(PostLike.post_id.in_(ids)).group_by(PostLike.post_id))).all())
     comments = dict((await db.execute(
         select(PostComment.post_id, func.count()).where(PostComment.post_id.in_(ids), PostComment.held.is_(False))
-        .group_by(PostComment.post_id))).tuples().all())
+        .group_by(PostComment.post_id))).all())
     liked: set[int] = set()
     if viewer is not None:
         liked = set((await db.execute(select(PostLike.post_id).where(
