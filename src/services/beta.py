@@ -264,7 +264,7 @@ async def feedback_queue(db: AsyncSession, moderator: User, status: str | None =
     else:
         query = query.where(Feedback.status == status).order_by(Feedback.created_at.desc(), Feedback.id.desc())
     rows = (await db.execute(query.limit(FEEDBACK_PAGE_SIZE))).all()
-    found = dict((await db.execute(select(Feedback.status, func.count()).group_by(Feedback.status))).tuples().all())
+    found = dict((await db.execute(select(Feedback.status, func.count()).group_by(Feedback.status))).all())
     return {
         "items": [_feedback_view(item, username) for item, username in rows],
         "counts": {name: int(found.get(name, 0)) for name in FEEDBACK_STATUSES},

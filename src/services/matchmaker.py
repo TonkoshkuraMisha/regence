@@ -327,6 +327,14 @@ class Matchmaker:
         """Re-reads the user from the DB bypassing the identity map (the rating may have changed)."""
         return await session.get(User, int(user_id), populate_existing=True)
 
+    @staticmethod
+    async def _fresh_users(session: AsyncSession, *user_ids: int) -> dict[int, User]:
+        """The players by id, re-read from the DB bypassing the identity map, in one query (task 40.7); a missing id is
+        absent from the answer."""
+        rows = await session.scalars(select(User).where(User.id.in_({int(uid) for uid in user_ids}))
+                                     .execution_options(populate_existing=True))
+        return {user.id: user for user in rows}
+
     async def _fresh_rating(self, session: AsyncSession, user_id: int, category: RatingCategory) -> int | None:
         user = await self._fresh_user(session, user_id)
         return user.rating_for(category) if user else None
@@ -336,6 +344,13 @@ class Matchmaker:
         """Whether the account exists and is open: not deleted, no deletion requested (account_state.open_account)."""
         found = await session.scalar(select(User.id).where(User.id == int(user_id), *account_state.open_account()))
         return found is not None
+
+    @staticmethod
+    async def _accounts_open(session: AsyncSession, user_ids: Iterable[int]) -> bool:
+        """Whether every one of the accounts exists and is open (_account_open), read in one query (task 40.7)."""
+        wanted = {int(uid) for uid in user_ids}
+        found = await session.scalars(select(User.id).where(User.id.in_(wanted), *account_state.open_account()))
+        return set(found) == wanted
 
     async def _author_open(self, user_id: int, db: AsyncSession | None) -> bool:
         """Whether the account is open, read in the caller's session (or a short own one) - after a refused start."""
@@ -352,7 +367,7 @@ class Matchmaker:
         held = {uid: game_id for uid in user_ids if (game_id := await self._state_manager.get_active_game_id(uid))}
         slots = (await session.execute(
             select(ActiveGamePlayer.user_id, ActiveGamePlayer.game_id).where(ActiveGamePlayer.user_id.in_(user_ids))
-        )).tuples().all()
+        )).all()
         candidates = {(uid, game_id) for uid, game_id in [*held.items(), *slots]}
         live = set((await session.scalars(select(Game.id).where(
             Game.id.in_({game_id for _, game_id in candidates}), Game.status == GameStatus.IN_PROGRESS))).all())
@@ -375,10 +390,12 @@ class Matchmaker:
         the game's end and the row's removal) is removed first, so a stale row never locks a player out; a row of a game
         still in progress stays and the commit fails with the primary key - the player is busy.
         """
-        # In id order: two starts that share players then take their rows in the same order and cannot deadlock (review of
-        # 42.2 - an arena round and a normal start at once).
+        # Both players' rows in one read (task 40.7); in id order: two starts that share players then take their rows in the
+        # same order and cannot deadlock (review of 42.2 - an arena round and a normal start at once).
+        held = {row.user_id: row for row in await session.scalars(
+            select(ActiveGamePlayer).where(ActiveGamePlayer.user_id.in_(set(user_ids))))}
         for user_id in sorted(user_ids):
-            existing = await session.get(ActiveGamePlayer, user_id)
+            existing = held.get(user_id)
             if existing is not None:
                 live = await session.get(Game, existing.game_id)
                 if live is None or live.status != GameStatus.IN_PROGRESS:
@@ -743,9 +760,16 @@ class Matchmaker:
 
         # A player is in at most one queue; the set holds only queues with someone waiting (task 42.5), so this walk is
         # bounded by the challenges in the lobby.
-        active_queues = await self.redis.smembers("active_queues")
+        # The removals go in one pipeline (task 40.7): a game's start calls this for both players, once per listed queue.
+        active_queues = list(await self.redis.smembers("active_queues"))
+        if not active_queues:
+            return
+        pipe = self.redis.pipeline(transaction=False)
         for qn in active_queues:
-            if await self.redis.zrem(qn, str(uid)):
+            pipe.zrem(qn, str(uid))
+        removed = await pipe.execute()
+        for qn, hit in zip(active_queues, removed, strict=True):
+            if hit:
                 await self._prune_queue(qn)
 
     async def _prune_queue(self, queue_name: str) -> None:
@@ -891,8 +915,8 @@ class Matchmaker:
         Everything the start needs from the database (the players' marks too) is read before the commit, so with
         commit=True no transaction is left open: the sends that follow never hold a pool connection (task 51.4).
         """
-        white_user = await self._fresh_user(session, white_id)
-        black_user = await self._fresh_user(session, black_id)
+        fresh = await self._fresh_users(session, white_id, black_id)
+        white_user, black_user = fresh.get(int(white_id)), fresh.get(int(black_id))
         if not white_user or not black_user:
             return None
         odds = odds or {}
@@ -1069,9 +1093,8 @@ class Matchmaker:
         Both accounts are read open first, with the reservations already held (task 39.214): a deletion that committed
         before the start reserved is seen here, and one still running holds the player's reservation (holding).
         """
-        for uid in players:
-            if not await self._account_open(session, uid):
-                raise MatchmakingError("player_not_found")
+        if not await self._accounts_open(session, players):
+            raise MatchmakingError("player_not_found")
         from src.services.connection_manager import manager as ws_manager
         for uid in players:
             await self.leave_queue(uid)

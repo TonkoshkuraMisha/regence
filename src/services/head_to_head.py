@@ -62,5 +62,5 @@ async def scores(db: AsyncSession, player_id: int, opponent_ids: Collection[int]
         .where(finished(), or_(and_(Game.white_player_id == player_id, Game.black_player_id.in_(opponent_ids)),
                                and_(Game.black_player_id == player_id, Game.white_player_id.in_(opponent_ids))))
         .group_by(Game.white_player_id, Game.black_player_id, Game.result)
-    )).tuples().all()
+    )).all()
     return fold(player_id, rows)

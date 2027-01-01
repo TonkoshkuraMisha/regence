@@ -21,6 +21,7 @@ addresses) does not go into events.
 """
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
@@ -29,6 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.types import JsonObject
+from src.db.dialect import dialect_insert
 from src.models.oauth import OAuthIdentity
 from src.models.product_event import ProductEvent
 
@@ -83,6 +85,26 @@ async def record_event(db: AsyncSession, user_id: int | None, kind: str) -> None
         pass  # already recorded today
     except Exception as exc:
         logger.warning("Product event %s for user %s not recorded: %s", kind, user_id, exc)
+
+
+async def record_events(db: AsyncSession, user_ids: Iterable[int], kind: str) -> None:
+    """
+    The same event for several players in one statement (a finished game records both players', task 40.7: two
+    savepoints were six round trips while the game's and the players' rows were locked). An INSERT that skips a row
+    already recorded today (ON CONFLICT DO NOTHING on uq_product_event_daily), in one savepoint: any other failure rolls
+    back only it and the action goes on, as with record_event. A kind not in EVENT_KINDS is skipped.
+    """
+    ids = sorted({int(uid) for uid in user_ids})
+    if not ids or kind not in EVENT_KINDS:
+        return
+    day = utc_today()
+    try:
+        async with db.begin_nested():
+            await db.execute(dialect_insert(db, ProductEvent)
+                             .values([{"kind": kind, "user_id": uid, "day": day} for uid in ids])
+                             .on_conflict_do_nothing(index_elements=["user_id", "kind", "day"]))
+    except Exception as exc:
+        logger.warning("Product event %s for users %s not recorded: %s", kind, ids, exc)
 
 
 ACTIVE_MARK_TTL_S = 2 * 86400  # the Redis mark lives two days: with a margin for the day it represents

@@ -92,7 +92,7 @@ async def test_a_block_either_way_stops_the_invitation(client, db_session, test_
     await db_session.commit()
     event = _announce(client, token_user_1, audience="invited", invites=["player2", "player3"])
     kinds = (await db_session.execute(select(Notification.user_id, Notification.kind)
-                                      .where(Notification.kind == "event_invite"))).tuples().all()
+                                      .where(Notification.kind == "event_invite"))).all()
     assert kinds == [(third.id, "event_invite")]
     assert [uid for uid, _ in published_pushes] == [third.id]
     assert event["id"] not in _ids(client, "for_me", token_user_2)

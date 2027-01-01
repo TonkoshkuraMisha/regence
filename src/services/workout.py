@@ -87,14 +87,14 @@ async def plan(db: AsyncSession, user: User, now: datetime) -> JsonObject:
         select(TrainerResult.trainer, func.count()).where(TrainerResult.user_id == user.id,
                                                           TrainerResult.trainer.in_(TRAINERS))
         .group_by(TrainerResult.trainer)
-    )).tuples().all())
+    )).all())
     trainer = min(TRAINERS, key=lambda key: (tried.get(key, 0), TRAINERS.index(key)))
 
     due_rows = (await db.execute(
         select(Repertoire.id, func.count()).join(RepertoireCard, RepertoireCard.repertoire_id == Repertoire.id)
         .where(Repertoire.user_id == user.id, RepertoireCard.due_at.is_not(None), RepertoireCard.due_at <= now)
         .group_by(Repertoire.id)
-    )).tuples().all()
+    )).all()
     repertoire_due = sum(count for _, count in due_rows)
     repertoire_id = max(due_rows, key=lambda row: row[1])[0] if due_rows else None
 

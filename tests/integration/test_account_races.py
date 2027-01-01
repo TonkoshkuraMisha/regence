@@ -271,7 +271,7 @@ async def _round_points(pg, arena_id: int) -> dict[int, int]:
 
     async with pg() as db:
         return dict((await db.execute(select(ArenaPlayer.user_id, ArenaPlayer.score)
-                                      .where(ArenaPlayer.arena_id == arena_id))).tuples().all())
+                                      .where(ArenaPlayer.arena_id == arena_id))).all())
 
 
 async def test_a_swiss_round_waits_for_a_closing_and_the_closed_player_forfeits(pg, real_redis, monkeypatch):

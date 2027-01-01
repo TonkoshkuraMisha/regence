@@ -311,12 +311,18 @@ async def test_an_opponent_closing_the_account_during_the_start_is_skipped_not_p
     assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
     (closing,) = await _entrants(db_session, running, 1200)
     await _waiting(running, closing)
-    real_open = matchmaker._account_open
+    real_open, real_all_open = matchmaker._account_open, matchmaker._accounts_open
 
     async def closed_meanwhile(session, user_id):
         return False if int(user_id) == closing.id else await real_open(session, user_id)
 
+    async def all_open_but_the_closing(session, user_ids):
+        # The start reads both accounts in one query (task 40.7).
+        ids = {int(uid) for uid in user_ids}
+        return closing.id not in ids and await real_all_open(session, ids)
+
     monkeypatch.setattr(matchmaker, "_account_open", closed_meanwhile)
+    monkeypatch.setattr(matchmaker, "_accounts_open", all_open_but_the_closing)
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
     assert closing.id not in await arena.waiting_ids(running.id)
 

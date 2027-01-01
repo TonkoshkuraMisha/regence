@@ -186,7 +186,7 @@ default rules plus allowlists for message catalog keys and tournament slugs). A 
 rule goes there by its shape, or into `.gitleaksignore` by its fingerprint with the reason above it
 (`tests/test_gitleaks_config.py`); a real key is revoked and removed from the history instead.
 
-Before finishing the task: rewrite the "Now" block at the top of `ToDo.md` (no more than 15 lines), mark the task as
+Before finishing the task: rewrite the "Now" block at the top of `ToDo.md` (as long as the handoff needs, owner decision of 01.01.2027), mark the task as
 done and describe in one "Done" entry what was done and where.
 
 ---
