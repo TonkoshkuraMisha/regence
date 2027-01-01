@@ -983,7 +983,9 @@ For each section: what it does → files → where the data comes from → how i
   and W/D/L of 30 days; a child is in it only with `club_members.table_consent_at` - the guardian's e-mailed link
   (`email_links` purpose `club_table`, `/clubs/table-consent`); no key, a wrong key or an unknown club - one 404. A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
   the Grand Course (`content/homework.ts`, the `Activity` kinds with an outcome); the students are told
-  (`club_assignment`). The coach's progress table stores nothing new: per student the ratings, the games of the last 30
+  (`club_assignment`); a club gets at most 10 a day (`club_rules.ASSIGNMENTS_PER_DAY`), and a deleted one still counts:
+  the coach's (or a moderator's) delete empties the row and stamps `deleted_at`; the club's next delete purges such rows
+  once outside the day (task 39.248). The title stays in the notifications already sent. The coach's progress table stores nothing new: per student the ratings, the games of the last 30
   days and the course facts of `course_progress.summary`, matched to the homework by the client's `activityDone` — the
   same norm as the Grand Course. A club is seen only by its coach and students; a block closes joining. Club pages
   (task 26.2): the coach may list the club (`clubs.listed`) — it shows in the public catalogue (`GET /clubs/catalog`,
