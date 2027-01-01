@@ -527,3 +527,18 @@ async def test_a_recorded_hash_left_in_the_finish_queue_is_dropped_quietly(
     assert "not a registered outcome" not in caplog.text
     assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is None
     assert (await real_redis.hgetall(state_manager._get_key(game.id)))[DB_RECORDED_FIELD] == "1"
+
+
+async def test_a_flagged_sides_zero_clock_is_written_to_the_row(real_redis, session_factory, db_session,
+                                                                no_celery_publish):
+    """
+    Cold audit 01.01.2027 (task 39.251) feared the finish copies a clock only when truthy, so the loser's 0 ms would
+    never reach the row. The finish reads the Redis hash, where 0 is the string "0": it is written.
+    """
+    game, _, _ = await _make_game(db_session)
+    await real_redis.hset(state_manager._get_key(game.id), mapping={"white_time_ms": "0", "black_time_ms": "41234"})
+    await state_manager.claim_game_end(game.id, "0-1", "timeout")
+    async with session_factory() as db:
+        await state_manager.finish_game(db, game.id, "0-1", termination="timeout")
+    row = await _db_game(session_factory, game.id)
+    assert (row.white_time_ms, row.black_time_ms) == (0, 41234)

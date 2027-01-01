@@ -502,7 +502,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   stops a flood.
 - **Teams** (`/teams`): a monthly league; points for games between players of different teams.
 - **Clubs and coaches** (`/clubs`): a coach leads up to 5 clubs of up to 60 students, gives homework from the course
-  and trainers and sees each student's progress. Students join with the invite link; a coach may list the club in the
+  and trainers (up to 10 a day per club; a deleted homework still counts for that day) and sees each student's
+  progress. Students join with the invite link; a coach may list the club in the
   public catalogue. Free for everyone. **A table for the club's own website:** the coach makes a secret key on the club
   page, and the club's site shows the students' names, ratings and the games, wins, draws and losses of the last 30
   days; children appear only after their guardian allows it by an e-mailed link.

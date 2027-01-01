@@ -123,8 +123,11 @@ async def test_record_dispute_validates_and_stores():
         await move_check.record_dispute(fen, "not-a-move", 100, None)
     with pytest.raises(DomainValueError):
         await move_check.record_dispute(fen, "e2e5", 100, None)  # no legal move
-    await move_check.record_dispute(fen, "e2e4", 120, 7)
+    await move_check.record_dispute(fen, "e2e4", 120, 7, now=lambda: 1_798_000_000.9)
     assert await redis_module.redis_client.llen(move_check.DISPUTES_KEY) == 1
+    # The time comes from the injected source (task 39.252), not the machine's clock.
+    entry = json.loads((await redis_module.redis_client.lrange(move_check.DISPUTES_KEY, 0, 0))[0])
+    assert (entry["move"], entry["cp_loss"], entry["user_id"], entry["at"]) == ("e2e4", 120, 7, 1_798_000_000)
 
 
 def test_the_engine_version_is_learned_from_the_running_engine(monkeypatch):

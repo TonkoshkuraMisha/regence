@@ -63,3 +63,15 @@ class ClubAssignment(Base):
     items: Mapped[list[Any]] = mapped_column(JSON)
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # When the coach or a moderator deleted it (task 39.248). The row stays, emptied, for the day's cap: deleted for
+    # real, a homework no longer counted, and a create-delete loop notified every student without end. Hidden from every
+    # list and from reports; purged by the club's next delete once outside the window (clubs.unassign).
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    def erase(self, now: datetime) -> None:
+        """
+        Deletes the homework for everyone but the day's cap: stamps deleted_at and empties the text, the exercises and the
+        due date - the one way to delete it, for the coach (clubs.unassign) and a moderator (moderation._apply_to_text).
+        The title stays in the notifications already sent to the students.
+        """
+        self.deleted_at, self.title, self.note, self.items, self.due_at = now, "", "", [], None

@@ -31,6 +31,7 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 import chess
@@ -309,19 +310,20 @@ DISPUTES_KEY = "coach:disputes"  # Redis list: new entries go first
 DISPUTES_KEEP = 2000  # how many of the latest disputed evaluations are kept; older ones are dropped on every write
 
 
-async def record_dispute(fen: str, move_uci: str, cp_loss: int | None, user_id: int | None) -> None:
+async def record_dispute(fen: str, move_uci: str, cp_loss: int | None, user_id: int | None,
+                         now: Callable[[], float] = time.time) -> None:
     """
     "Disagree" with the mentor's warning: the position and move go into the queue of disputed evaluations (Redis, the last
     DISPUTES_KEEP). They are reviewed by deep analysis (scripts/dev/review_disputes.py), which is how errors in
     explanations and thresholds are found. The move is checked for legality so that the queue is not polluted. The record:
-    position, move, loss shown by the client, player id (None - guest) and time. Redis unavailable - the record is lost
-    without a refusal.
+    position, move, loss shown by the client, player id (None - guest) and time (now - the injected time source, task
+    39.252: tests fix it). Redis unavailable - the record is lost without a refusal.
     """
     board = _parse_position(fen)
     move = legal_move(board, move_uci)
     if move is None:
         raise DomainValueError("illegal_move", move=move_uci)
-    entry = {"fen": board.fen(), "move": move.uci(), "cp_loss": cp_loss, "user_id": user_id, "at": int(time.time())}
+    entry = {"fen": board.fen(), "move": move.uci(), "cp_loss": cp_loss, "user_id": user_id, "at": int(now())}
     try:
         await redis_module.redis_client.lpush(DISPUTES_KEY, json.dumps(entry))
         await redis_module.redis_client.ltrim(DISPUTES_KEY, 0, DISPUTES_KEEP - 1)
