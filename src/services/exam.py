@@ -292,7 +292,7 @@ async def grade(db: AsyncSession, user_id: int, section: str, answers: list[tupl
     puzzles = {p.id: p for p in (await db.execute(select(Puzzle).where(Puzzle.id.in_(ids)))).scalars().all()}
     themes: dict[int, set[str]] = {}
     for pid, theme in (await db.execute(select(PuzzleTheme.puzzle_id, PuzzleTheme.theme)
-                                        .where(PuzzleTheme.puzzle_id.in_(ids)))).tuples():
+                                        .where(PuzzleTheme.puzzle_id.in_(ids)))):
         themes.setdefault(pid, set()).add(theme)
     review: list[JsonObject] = []
     scored: list[tuple[int, float]] = []

@@ -254,7 +254,7 @@ async def listing(db: AsyncSession, scope: str, viewer: User | None, now: dateti
         entered = select(ArenaPlayer.arena_id).where(ArenaPlayer.user_id == viewer.id)
         query = query.where(or_(Event.organizer_id == viewer.id, Event.arena_id.in_(entered)),
                             Arena.starts_at > now - MINE_KEEP).order_by(Arena.starts_at.desc(), Event.id.desc())
-    rows = (await db.execute(query.limit(LIST_SIZE))).tuples().all()
+    rows = (await db.execute(query.limit(LIST_SIZE))).all()
     players, unfinished = await arena.counts(db, [row.id for _, row in rows])
     names = await _organizer_names(db, [event.organizer_id for event, _ in rows])
     cards = [_view(event, row, now, None, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
@@ -267,7 +267,7 @@ async def _organizer_names(db: AsyncSession, ids: list[int | None]) -> dict[int,
     wanted = {i for i in ids if i is not None}
     if not wanted:
         return {}
-    return dict((await db.execute(select(User.id, User.username).where(User.id.in_(wanted)))).tuples().all())
+    return dict((await db.execute(select(User.id, User.username).where(User.id.in_(wanted)))).all())
 
 
 async def _organiser_games(db: AsyncSession, organizer: User, spec: event_rules.EventSpec) -> int:
@@ -301,7 +301,7 @@ async def _invited_ids(db: AsyncSession, names: tuple[str, ...], organizer_id: i
     """
     wanted = event_rules.invite_names(names)
     found = dict((await db.execute(select(func.lower(User.username), User.id).where(
-        func.lower(User.username).in_(wanted), *account_state.open_account()))).tuples().all())
+        func.lower(User.username).in_(wanted), *account_state.open_account()))).all())
     # A child hidden from the organiser is an unknown name (task 44.5): naming one must not confirm the child exists.
     hidden = await kid_mode.hidden_kids(db, organizer_id, found.values())
     found = {low: user_id for low, user_id in found.items() if user_id not in hidden}
@@ -583,7 +583,7 @@ async def roster(db: AsyncSession, event_id: int, organizer: User) -> JsonObject
     rows = (await db.execute(select(ArenaPlayer.id, User.username, ArenaPlayer.withdrawn_at, ArenaPlayer.checked_in_at)
                              .join(User, User.id == ArenaPlayer.user_id)
                              .where(ArenaPlayer.arena_id == row.id, ArenaPlayer.user_id != organizer.id)
-                             .order_by(func.lower(User.username)))).tuples().all()
+                             .order_by(func.lower(User.username)))).all()
     pairs = await _forbidden_pairs(db, event.id)
     out: JsonObject = {"players": [{"entry": entry, "username": name, "withdrawn": withdrawn is not None,
                                     "checked_in": checked is not None}
@@ -595,9 +595,9 @@ async def roster(db: AsyncSession, event_id: int, organizer: User) -> JsonObject
 
 async def _forbidden_pairs(db: AsyncSession, event_id: int) -> list[tuple[int, int]]:
     """A tournament's forbidden pairs as stored (smaller entry first), in the order the organiser added them."""
-    return list((await db.execute(select(EventForbiddenPair.first_entry, EventForbiddenPair.second_entry)
+    return list(await db.execute(select(EventForbiddenPair.first_entry, EventForbiddenPair.second_entry)
                                   .where(EventForbiddenPair.event_id == event_id)
-                                  .order_by(EventForbiddenPair.id))).tuples())
+                                  .order_by(EventForbiddenPair.id)))
 
 
 async def _pair_request(db: AsyncSession, event_id: int, organizer: User, first: int, second: int,
@@ -691,7 +691,7 @@ async def log(db: AsyncSession, event_id: int, viewer: User) -> JsonObject:
                              .outerjoin(User, User.id == EventAction.target_id)
                              .where(EventAction.event_id == event.id)
                              .order_by(EventAction.created_at.desc(), EventAction.id.desc())
-                             .limit(LOG_SIZE))).tuples().all()
+                             .limit(LOG_SIZE))).all()
     out: JsonObject = {"entries": [{"kind": kind, "at": as_utc(at).isoformat(), "username": name, "reason": reason}
                                    for kind, at, name, reason in rows]}
     return await kid_mode.mask_hidden_players(db, viewer.id, out)

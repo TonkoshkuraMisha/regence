@@ -1450,6 +1450,12 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 01.01.2027 - The "Now" block of `ToDo.md` is a handoff, and a handoff is judged by what the next session can resume
+  from, not by its length. A session set out to trim the block from 18 lines to the 15 that `CLAUDE.md` then allowed,
+  which would have dropped live facts (the running work, what waits for the owner, the traps); the owner stopped it:
+  "as many lines as needed". The line limit is gone from `CLAUDE.md` and `WORKFLOW.md` (owner decision of 01.01.2027,
+  `docs/owner-decisions/README.md`, section 30); shorten the block by removing what is done, never what is open. Guard:
+  none - what is still open is a judgement no test can make; no test counts the block's lines either.
 - 31.12.2026 - Never pipe a test run under `timeout` into a filter: the pipe's status is the filter's, so a run the
   timeout cut (exit 124, no summary line) reads as a clean exit 0 with empty filtered output. On 31.12 half of merge
   train 277's local suite was cut at 580 s while other tests ran beside it, and the empty `grep` output came back with

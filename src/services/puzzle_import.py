@@ -44,7 +44,7 @@ import chess
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import noload
+from sqlalchemy.orm import raiseload
 
 from src.core.types import JsonObject
 from src.db.session import db_busy
@@ -208,7 +208,7 @@ async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True, limi
     The NO KEY strength leaves a player's answer free: its attempt row's foreign key takes FOR KEY SHARE on the puzzle,
     which a FOR UPDATE would block for the whole batch (re-tagging never changes the key). A row the other pass holds is
     its to finish; if that pass fails, the row stays outdated for the next run. The batch's old themes are deleted in bulk,
-    so they are not loaded (noload).
+    so they are not loaded (raiseload: an access would raise instead of reading an empty list).
     """
     from sqlalchemy import delete
 
@@ -219,7 +219,7 @@ async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True, limi
     while limit is None or count < limit:
         batch = (await db.execute(
             select(Puzzle).where(Puzzle.id > last_id, Puzzle.tag_version < TAG_VERSION).order_by(Puzzle.id)
-            .limit(BATCH).with_for_update(skip_locked=True, key_share=True).options(noload(Puzzle.themes))
+            .limit(BATCH).with_for_update(skip_locked=True, key_share=True).options(raiseload(Puzzle.themes))
         )).scalars().all()
         if not batch:
             break

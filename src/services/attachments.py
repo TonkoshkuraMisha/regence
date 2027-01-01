@@ -191,11 +191,11 @@ async def hide_children(db: AsyncSession, viewer_id: int | None,
     players: dict[int, tuple[int, int]] = {}
     if game_ids:
         rows = await db.execute(select(Game.id, Game.white_player_id, Game.black_player_id).where(Game.id.in_(game_ids)))
-        players = {game_id: (white, black) for game_id, white, black in rows.tuples().all()}
+        players = {game_id: (white, black) for game_id, white, black in rows.all()}
     owners: dict[int, int] = {}
     if tournament_ids:
         rows_t = await db.execute(select(Tournament.id, Tournament.owner_id).where(Tournament.id.in_(tournament_ids)))
-        owners = dict(rows_t.tuples().all())
+        owners = dict(rows_t.all())
     hidden = await kid_mode.hidden_kids(db, viewer_id, {uid for pair in players.values() for uid in pair}
                                         | set(owners.values()))
     if not hidden:
