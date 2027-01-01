@@ -228,11 +228,11 @@ async def test_probe_answers_never_use_up_the_resignation_bucket(game):
 
 
 def test_telemetry_keys_unknown_to_the_model_are_dropped():
-    """Task 39.19: a key a newer release writes into the Redis telemetry must not break Move(**m) after a rollback."""
+    """Task 39.19: a key a newer release writes into the Redis telemetry must not break the moves INSERT after a rollback."""
     from src.services.game_state import GameStateManager
 
     rows = GameStateManager.move_rows(5, [{"move_number": 1, "notation": "e2e4", "future_key": 1}])
-    assert rows[0].game_id == 5 and rows[0].notation == "e2e4" and not hasattr(rows[0], "future_key")
+    assert rows[0]["game_id"] == 5 and rows[0]["notation"] == "e2e4" and "future_key" not in rows[0]
 
 
 async def test_a_malformed_move_echoes_the_position_only_to_a_player(game):

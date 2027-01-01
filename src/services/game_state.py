@@ -73,7 +73,7 @@ import chess.pgn
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from redis.exceptions import WatchError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -672,6 +672,17 @@ def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[st
     return str(pgn_game)
 
 
+def finished_record(headers: dict[str, str], initial_fen: str | None, line: list[str], telemetry: list[JsonObject],
+                    standard: bool) -> tuple[str | None, str | None]:
+    """
+    The opening code and the PGN of a finished game (recorded_pgn), computed together in one worker thread by
+    _record_finish. The code is given only for a line from the standard start (standard; task 39.209) and goes into the
+    ECO header; (eco, pgn), the pgn None when the line does not replay.
+    """
+    eco = openings.eco_code(line) if line and standard else None
+    return eco, recorded_pgn({**headers, "ECO": eco or ""}, initial_fen, line, telemetry)
+
+
 # A sorted set "game id -> the nearest clock check deadline (ms)"; maintained via next_timeout_deadline_ms.
 GAME_DEADLINES_KEY = "game_deadlines"
 
@@ -1185,13 +1196,15 @@ class GameStateManager:
         return [json.loads(m) for m in moves_raw]
 
     @staticmethod
-    def move_rows(game_id: int, telemetry: list[JsonObject]) -> list[Move]:
+    def move_rows(game_id: int, telemetry: list[JsonObject]) -> list[JsonObject]:
         """
-        The moves rows of a finished game from its telemetry, keeping only the keys that are columns of Move: a key a
-        newer release writes into Redis must not break an older one after a rollback (cold audit, task 39.19).
+        The moves rows of a finished game from its telemetry, as values for one bulk INSERT (task 40.7: forty ORM objects
+        through the unit of work cost the event loop more than the rest of the finish), keeping only the keys that are
+        columns of Move: a key a newer release writes into Redis must not break an older one after a rollback (cold
+        audit, task 39.19).
         """
         columns = set(Move.__table__.columns.keys()) - {"id", "game_id"}
-        return [Move(game_id=game_id, **{key: value for key, value in m.items() if key in columns}) for m in telemetry]
+        return [{"game_id": game_id, **{key: value for key, value in m.items() if key in columns}} for m in telemetry]
 
     async def _mark_finished_in_db(self, game_id: int) -> None:
         """The game result is written to the DB -- reconciliation no longer needs to complete it."""
@@ -2147,7 +2160,9 @@ class GameStateManager:
         db_game.site = "Regence"
 
         if moves_telemetry:
-            db.add_all(self.move_rows(game_id, moves_telemetry))
+            # An ORM bulk INSERT: rows of different key sets (telemetry of two releases) go in batches by key set, and the
+            # columns' own defaults fill the missing keys, as Move(**row) did.
+            await db.execute(insert(Move), self.move_rows(game_id, moves_telemetry))
 
         # The record is built from the authoritative move line - the game state's moves_uci (task 35.3), or for a state
         # from before it the telemetry list. The telemetry only adds [%clk], and only when it is the same line move for
@@ -2161,19 +2176,22 @@ class GameStateManager:
             standard = not db_game.initial_fen or is_standard_start(board_from_start_fen(db_game.initial_fen))
         except ValueError:   # a stored start that no longer validates: no opening code, never a failed finish
             standard = False
-        eco = openings.eco_code(line) if line and standard else None
+        eco: str | None = None
         if line:
             headers = {
                 "Event": "Regence Rated Game" if db_game.is_rated else "Regence Casual Game",
                 "Site": "Regence", "Date": today_str, "Round": "-",
                 "White": white_user.username, "Black": black_user.username,
                 "WhiteElo": str(white_initial), "BlackElo": str(black_initial), "Result": result,
-                "ECO": eco or "",
+                "ECO": "",         # filled by finished_record with the opening code, in the same place
                 "TimeControl": f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}",
                 "Termination": PGN_TERMINATION[reason],
             }
-            # The replay of the whole game is CPU work: in a worker thread, not on the event loop (task 42.15, class 1).
-            recorded = await asyncio.to_thread(recorded_pgn, headers, db_game.initial_fen, line, moves_telemetry)
+            # The opening code and the replay of the whole game are CPU work: in one worker thread, not on the event loop
+            # (task 42.15, class 1; the opening code joined it in task 40.7 - it was the finish's largest CPU step left on
+            # the loop).
+            eco, recorded = await asyncio.to_thread(finished_record, headers, db_game.initial_fen, line, moves_telemetry,
+                                                    standard)
             if recorded is None:
                 logger.error("Game %s: the move line does not replay from the start; keeping the stored record", game_id)
         if recorded is not None:
@@ -2190,9 +2208,9 @@ class GameStateManager:
             if meta["eco"]:
                 db_game.eco = meta["eco"]
 
-        for player in (white_user, black_user):
-            if player is not None and not player.is_bot:
-                await product_metrics.record_event(db, player.id, product_metrics.GAME_FINISHED)
+        # Both players' "game finished" in one statement (task 40.7: two savepoints were six round trips under the locks).
+        await product_metrics.record_events(
+            db, [player.id for player in (white_user, black_user) if not player.is_bot], product_metrics.GAME_FINISHED)
         # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result. The
         # half-moves are counted on the authoritative line, not the telemetry (task 39.12): after a Redis loss the
         # telemetry holds only the moves since the recovery, and a long draw would count as an early one - no points.
