@@ -110,7 +110,8 @@ class Settings(BaseSettings):
     REDIS_PORT: int = 6379
     REDIS_CONNECT_TIMEOUT_S: float = 1.0
     REDIS_SOCKET_TIMEOUT_S: float = 1.0
-    # Command retries without a pause; the worst wait on failure is (1 + REDIS_RETRIES) timeouts.
+    # Command retries without a pause; the worst wait on failure is (1 + REDIS_RETRIES) timeouts, plus REDIS_POOL_WAIT_S
+    # when every pooled connection is busy (the pool wait is not retried).
     REDIS_RETRIES: int = 1
     # Connections one process's client may open (src/db/redis.py). Every command in flight holds one, a WATCH/MULTI
     # transaction holds one to its end and the ConnectionManager's pubsub holds one for good; redis-py 8 caps a pool at
@@ -121,7 +122,8 @@ class Settings(BaseSettings):
     REDIS_MAX_CONNECTIONS: int = Field(default=500, gt=0)
     # How long a command of the asynchronous client waits for a pooled connection when all REDIS_MAX_CONNECTIONS are in
     # use, seconds (a BlockingConnectionPool, review of #1903): a burst past the cap waits for a connection to come back
-    # instead of failing the move at once; short, like the socket timeouts, so a stuck Redis still fails fast.
+    # instead of failing the move at once; short, like the socket timeouts, so a stuck Redis still fails fast. A call
+    # made with a database session open holds that session for the wait too: do not raise it without checking that.
     REDIS_POOL_WAIT_S: float = Field(default=1.0, gt=0)
 
     # Login tokens (JWT, src/core/security.py): the signing key and algorithm.

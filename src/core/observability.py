@@ -158,6 +158,11 @@ REDIS_USED_MEMORY = Gauge(
     "regence_redis_used_memory_bytes", "Memory used by Redis (INFO used_memory)", multiprocess_mode="mostrecent",
 )
 # Redis's own cap (INFO maxmemory; REDIS_MAXMEMORY, review of 11.12.2026): at it writes are refused (noeviction).
+# Commands that found every pooled Redis connection busy and waited (src/db/redis.WaitingConnectionPool, review of
+# #1917): past REDIS_MAX_CONNECTIONS a command waits instead of failing, so without this a saturated pool is silent.
+REDIS_POOL_WAITS = Counter(
+    "regence_redis_pool_waits_total", "Redis commands that waited for a pooled connection (all were in use)",
+)
 REDIS_MAX_MEMORY = Gauge(
     "regence_redis_maxmemory_bytes", "Redis memory cap (INFO maxmemory; 0 - none)", multiprocess_mode="mostrecent",
 )

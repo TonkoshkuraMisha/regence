@@ -75,9 +75,10 @@ BEAT_HEARTBEAT_TTL_S = 24 * 3600
 
 def _run[T](work: Coroutine[Any, Any, T]) -> T:
     """
-    Runs one task's coroutine in a new event loop. Before the loop closes, the shared Redis client's pooled connections
-    are dropped - they belong to this loop, and a later task of the same worker process would get "Event loop is closed"
-    from them (task 39.61). Every task goes through here (tests/test_celery_signatures.py guards it).
+    Runs one task's coroutine in a new event loop. Before the loop closes, the shared Redis client gets a fresh pool -
+    the pooled connections and the pool's wait condition belong to this loop, and a later task of the same worker
+    process would get "Event loop is closed" or "bound to a different event loop" from them (task 39.61, review of
+    #1917; renew_pool_for_next_loop). Every task goes through here (tests/test_celery_signatures.py guards it).
     """
     async def in_own_loop() -> T:
         try:
@@ -85,7 +86,7 @@ def _run[T](work: Coroutine[Any, Any, T]) -> T:
         finally:
             from src.db import redis as redis_module
 
-            await redis_module.redis_client.connection_pool.disconnect()
+            await redis_module.renew_pool_for_next_loop(redis_module.redis_client)
 
     return asyncio.run(in_own_loop())
 

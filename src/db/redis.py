@@ -9,16 +9,40 @@ up to REDIS_POOL_WAIT_S for a connection to come back, then fails. What exactly 
 section 3.
 """
 
+import logging
 from typing import Any
 
 import redis as sync_redis
 import redis.asyncio as redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import WatchError
 from redis.retry import Retry as SyncRetry
 
 from src.core.config import settings
+from src.core.observability import REDIS_POOL_WAITS
+
+logger = logging.getLogger(__name__)
+
+
+class WaitingConnectionPool(redis.BlockingConnectionPool):
+    """
+    The blocking pool, made visible: a command that finds every connection busy is counted (regence_redis_pool_waits_total)
+    and one that waits in vain is logged - the plain pool's MaxConnectionsError was the only sign of saturation the load
+    test of 01.01.2027 had, and waiting quietly would have hidden it (review of #1917).
+    """
+
+    async def get_connection(self, *args: Any, **kwargs: Any) -> Any:
+        """A pooled connection; past the cap, waits up to `timeout` seconds and counts the wait."""
+        if self.can_get_connection():
+            return await super().get_connection(*args, **kwargs)  # type: ignore[no-untyped-call]
+        REDIS_POOL_WAITS.inc()
+        try:
+            return await super().get_connection(*args, **kwargs)  # type: ignore[no-untyped-call]
+        except RedisConnectionError:
+            logger.warning("No pooled Redis connection came back within %s s (cap %s)", self.timeout, self.max_connections)
+            raise
 
 
 def create_redis_client(pool_wait_s: float | None = None, **overrides: Any) -> redis.Redis:
@@ -36,7 +60,22 @@ def create_redis_client(pool_wait_s: float | None = None, **overrides: Any) -> r
     """
     options = _options(Retry(NoBackoff(), settings.REDIS_RETRIES), overrides)
     wait = settings.REDIS_POOL_WAIT_S if pool_wait_s is None else pool_wait_s
-    return redis.Redis.from_pool(redis.BlockingConnectionPool(timeout=wait, **options))
+    return redis.Redis.from_pool(WaitingConnectionPool(timeout=wait, **options))
+
+
+async def renew_pool_for_next_loop(client: Any) -> None:
+    """
+    Drops the client's pooled connections and gives it a fresh pool with the same settings, for the next event loop. A
+    Celery worker runs each task in its own loop (worker.tasks._run): the connections belong to the closing loop (task
+    39.61), and so does the blocking pool's wait condition, which an asyncio.Condition binds to the first loop that
+    waits - a later task that waited got RuntimeError instead of a Redis error (review of #1917).
+    """
+    pool = client.connection_pool
+    await pool.disconnect()
+    if not isinstance(pool, redis.BlockingConnectionPool):
+        return  # a plain pool (the tests' in-memory stand-in too) holds no loop-bound condition
+    client.connection_pool = type(pool)(timeout=pool.timeout, max_connections=pool.max_connections,
+                                        connection_class=pool.connection_class, **pool.connection_kwargs)
 
 
 def create_sync_redis_client(**overrides: Any) -> sync_redis.Redis:

@@ -61,7 +61,7 @@ BURST = 20
 async def test_a_burst_past_the_cap_waits_for_connections_instead_of_failing():
     """
     The plain pool refused every command past its cap at once (MaxConnectionsError): 15 of these 20 would fail. The
-    blocking pool lets them wait their turn: BURST / SMALL_POOL waves of HOLD_S each, well inside the wait.
+    blocking pool lets them wait for a connection: BURST / SMALL_POOL waves of HOLD_S each, well inside the wait.
     """
     client = _client(max_connections=SMALL_POOL, pool_wait_s=BURST / SMALL_POOL * HOLD_S * 4)
     try:
@@ -83,9 +83,12 @@ async def test_a_command_that_waits_past_the_pool_wait_fails_quickly():
         holder = asyncio.create_task(client.blpop(["pool_wait:holder"], timeout=2))
         await asyncio.sleep(0.1)  # the one connection is taken by the BLPOP
         started = time.perf_counter()
-        with pytest.raises(redis_exceptions.ConnectionError):
+        with pytest.raises(redis_exceptions.ConnectionError) as refused:
             await client.get("pool_wait:other")
-        assert time.perf_counter() - started < wait_s * (1 + settings.REDIS_RETRIES) + 0.5
+        elapsed = time.perf_counter() - started
+        # It waited (the plain pool's MaxConnectionsError, a ConnectionError too, comes at once) and no longer than that.
+        assert not isinstance(refused.value, redis_exceptions.MaxConnectionsError)
+        assert wait_s * 0.8 <= elapsed < wait_s * (1 + settings.REDIS_RETRIES) + 0.5
         await holder
     finally:
         await client.aclose()

@@ -998,7 +998,8 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
   with Stockfish and PostgreSQL, not on Python code in the loop.
 - The failed move: the Redis client's pool was exhausted (`MaxConnectionsError`). redis-py 8 caps a pool at 100; the
   cap is now `REDIS_MAX_CONNECTIONS` (500), and past it the API's pool waits up to `REDIS_POOL_WAIT_S` (1 s) for a
-  connection to come back instead of failing the command at once.
+  connection to come back instead of failing the command at once; each such wait is counted in
+  `regence_redis_pool_waits_total`, and a wait that ends without a connection is logged as a warning.
 - The load-test cleanup failed on `rating_history` (the games are rated); `seed_users --cleanup` now clears it first.
 - Run 3, after 0.20.4 (the Redis pool cap, the open-file limit of 65536): no move failed, no `MaxConnectionsError` and no
   ERROR line in the API log; the spikes at the start (0-10 s: p95 269 ms) and at the finish (40-50 s: p95 466 ms)
