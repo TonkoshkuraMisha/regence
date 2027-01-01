@@ -63,3 +63,7 @@ class ClubAssignment(Base):
     items: Mapped[list[Any]] = mapped_column(JSON)
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # When the coach deleted it (task 39.248). The row stays, emptied, for the day's cap: deleted for real, a homework
+    # no longer counted, and a create-delete loop notified every student without end. Hidden from every list; purged
+    # once outside the window (clubs.unassign).
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

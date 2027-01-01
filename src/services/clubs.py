@@ -55,7 +55,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy import update as sql_update  # clubs.update is the coach's edit
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -292,7 +292,8 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObjec
         if not await _public(db, club):
             raise DomainError("club_not_found")
         return {**await _card(db, club, viewer), "public": True}
-    homework = (await db.execute(select(ClubAssignment).where(ClubAssignment.club_id == club.id)
+    homework = (await db.execute(select(ClubAssignment).where(ClubAssignment.club_id == club.id,
+                                                              ClubAssignment.deleted_at.is_(None))
                                  .order_by(ClubAssignment.id.desc()).limit(club_rules.ASSIGNMENTS_SHOWN))).scalars()
     payload = {**await _card(db, club, viewer), "public": False,
                MEMBERS_KEY: [u.username for u in await _students(db, club.id)],
@@ -629,6 +630,7 @@ async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, not
     # The club's row is locked before the day's homeworks are counted (task 39.245), so two at once cannot both take
     # the last place; FOR NO KEY UPDATE - the row's key does not change.
     await db.execute(select(Club.id).where(Club.id == club.id).with_for_update(key_share=True))
+    # Deleted homeworks count too (task 39.248): their notifications were sent.
     given = await db.scalar(select(func.count()).select_from(ClubAssignment).where(
         ClubAssignment.club_id == club.id, ClubAssignment.created_at > now - club_rules.ASSIGNMENTS_WINDOW))
     if (given or 0) >= club_rules.ASSIGNMENTS_PER_DAY:
@@ -650,12 +652,21 @@ async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, not
 
 
 async def unassign(db: AsyncSession, coach: User, club_id: int, assignment_id: int) -> None:
-    """The coach deletes a homework."""
+    """
+    The coach deletes a homework: its text and exercises go at once, the emptied row stays until it is outside the day's
+    window - it still counts toward club_rules.ASSIGNMENTS_PER_DAY, since its notifications were sent (task 39.248: a
+    real delete let a create-delete loop notify every student without end). The club's emptied rows already outside
+    the window are purged here.
+    """
     club = await _coached(db, club_id, coach)
     row = await db.get(ClubAssignment, assignment_id)
-    if row is None or row.club_id != club.id:
+    if row is None or row.club_id != club.id or row.deleted_at is not None:
         raise DomainError("club_assignment_not_found")
-    await db.delete(row)
+    now = _now()
+    row.deleted_at, row.title, row.note, row.items, row.due_at = now, "", "", [], None
+    await db.execute(delete(ClubAssignment).where(
+        ClubAssignment.club_id == club.id, ClubAssignment.deleted_at.is_not(None),
+        ClubAssignment.created_at <= now - club_rules.ASSIGNMENTS_WINDOW).execution_options(synchronize_session=False))
     await db.commit()
 
 
@@ -691,7 +702,8 @@ async def export(db: AsyncSession, user: User) -> JsonObject:
     coached = (await db.execute(select(Club).where(Club.coach_id == user.id).order_by(Club.id))).scalars().all()
     led = []
     for club in coached:
-        homework = (await db.execute(select(ClubAssignment).where(ClubAssignment.club_id == club.id)
+        homework = (await db.execute(select(ClubAssignment).where(ClubAssignment.club_id == club.id,
+                                                                  ClubAssignment.deleted_at.is_(None))
                                      .order_by(ClubAssignment.id))).scalars()
         led.append({"name": club.name, "about": club.about, "created_at": _iso(club.created_at),
                     "assignments": [_assignment(row) for row in homework]})

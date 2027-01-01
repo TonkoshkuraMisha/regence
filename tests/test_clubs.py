@@ -179,6 +179,43 @@ async def test_homeworks_are_capped_per_club_and_day(client, token_user_1, monke
     assert unknown.json()["detail"]["code"] == "club_assignment_invalid"
 
 
+async def test_a_deleted_homework_still_counts_toward_the_day_and_its_text_goes(client, token_user_1, monkeypatch,
+                                                                              db_session):
+    """
+    Task 39.248 (cold audit 01.01.2027): a real delete took a homework out of the count, so a create-delete loop
+    notified every student without end. A deleted homework counts for the day; its text goes at once, it leaves every
+    list, a second delete is not found, and its emptied row is purged once outside the window.
+    """
+    from sqlalchemy import select
+
+    from src.models.club import ClubAssignment
+
+    monkeypatch.setattr(club_rules, "ASSIGNMENTS_PER_DAY", 2)
+    club = _club(client, token_user_1)
+    homework = {"title": "Forks", "note": "Secret note", "items": [{"kind": "theme", "id": "fork"}]}
+    url = f"{API}/{club['id']}/assignments"
+    for _ in range(2):
+        given = client.post(url, json=homework, headers=_auth(token_user_1))
+        assert given.status_code == 201
+        assert client.delete(f"{url}/{given.json()['id']}", headers=_auth(token_user_1)).status_code == 204
+    third = client.post(url, json=homework, headers=_auth(token_user_1))
+    assert third.status_code == 409 and third.json()["detail"]["code"] == "club_assignments_daily"
+    assert client.get(f"{API}/{club['id']}", headers=_auth(token_user_1)).json()["assignments"] == []
+    assert client.delete(f"{url}/{given.json()['id']}", headers=_auth(token_user_1)).json()["detail"]["code"] == \
+        "club_assignment_not_found"
+    rows = (await db_session.execute(select(ClubAssignment).where(ClubAssignment.club_id == club["id"]))).scalars().all()
+    assert len(rows) == 2 and all(r.deleted_at is not None and (r.title, r.note, r.items) == ("", "", []) for r in rows)
+
+    # A day later: a new homework is allowed, and deleting it purges the emptied rows now outside the window.
+    monkeypatch.setattr(clubs_service, "_now", lambda: dt.datetime.now(dt.UTC) + dt.timedelta(days=1, minutes=1))
+    fresh = client.post(url, json=homework, headers=_auth(token_user_1))
+    assert fresh.status_code == 201
+    assert client.delete(f"{url}/{fresh.json()['id']}", headers=_auth(token_user_1)).status_code == 204
+    db_session.expire_all()
+    left = (await db_session.execute(select(ClubAssignment.id).where(ClubAssignment.club_id == club["id"]))).scalars()
+    assert list(left) == [fresh.json()["id"]]
+
+
 async def test_export_and_deletion(client, token_user_1, token_user_2, test_user_1, test_user_2, db_session):
     club = _club(client, token_user_1)
     client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
