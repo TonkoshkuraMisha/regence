@@ -164,6 +164,10 @@ def test_the_offsite_copy_is_deleted_from_the_server_only_when_pruning_is_on():
     # TD-53: a clock that jumped ahead passes the freshness check; the share of the copy one run may delete is capped.
     assert prune.index('-gt $((MAX_PRUNE_PCT * total))') < prune.index("rclone_backups delete")
     assert 'MAX_PRUNE_PCT="${BACKUP_OFFSITE_PRUNE_MAX_PCT:-50}"' in OFFSITE
+    # A file dated ahead of the clock (one set back after running ahead) stops pruning before anything is deleted.
+    assert prune.index('--max-age "$ahead"') < prune.index("rclone_backups delete")
+    # A leading zero is octal to $(( )) (08 aborts the whole loop): every number the script computes with refuses it.
+    assert OFFSITE.count("''|*[!0-9]*|0?*)") == 3 and "''|*[!0-9]*)" not in OFFSITE
     assert _service("backup-offsite")["environment"]["BACKUP_OFFSITE_PRUNE_MAX_PCT"] == "${BACKUP_OFFSITE_PRUNE_MAX_PCT:-50}"
     assert prune.index('[ "$PRUNE" = "1" ] ||') < prune.index("rclone delete")
     assert 'PRUNE="${BACKUP_OFFSITE_PRUNE:-0}"' in OFFSITE
