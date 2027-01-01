@@ -532,12 +532,14 @@ would go, and no file of it is dated more than an hour ahead of the server's clo
 files, so the alert "... more than 50%: nothing was pruned" means: check `date` on the server first (a clock that
 jumped ahead makes every file look old). After a deliberate long pause in pruning (a copy that was off for 15 days or
 more), prune once by hand, never by putting 100 into `.env`:
-`docker compose -f docker-compose.prod.yml --profile offsite run --rm --no-deps -e BACKUP_OFFSITE_PRUNE_MAX_PCT=100
-backup-offsite prune`. The alert "... dated after ...: nothing was pruned" means the clock ran ahead and was set back:
-the files it names were copied with future times; once the clock is right, delete them from the copy by hand
-(`rclone deletefile` on each, through the crypt remote), as the newer backups replace them. Not caught: a clock jump
-under about half of `BACKUP_OFFSITE_KEEP_DAYS`, which trims that many days of history. Set `BACKUP_OFFSITE_KEEP_DAYS` above `BACKUP_KEEP_DAYS` + 1 (local
-files live a day past their limit, and a file the copy deletes while the server still keeps it is sent again). The key
+
+    docker compose --profile offsite run --rm --no-deps -e BACKUP_OFFSITE_PRUNE_MAX_PCT=100 backup-offsite prune
+
+The alert "... dated after ...: nothing was pruned" means the clock ran ahead and was set back: the files it names were
+copied with future times; once the clock is right, delete them from the copy by hand (`rclone deletefile` on each,
+through the crypt remote), as the newer backups replace them. Not caught: a clock jump under about half of
+`BACKUP_OFFSITE_KEEP_DAYS`, which trims that many days of history. Set `BACKUP_OFFSITE_KEEP_DAYS` above
+`BACKUP_KEEP_DAYS` + 1 (local files live a day past their limit, and a file the copy deletes while the server still keeps it is sent again). The key
 holds the right to delete, the price of this storage. Deleted files go to Drive's trash for 30 days (an undo), so the
 copy takes up to twice its size on the account.
 
