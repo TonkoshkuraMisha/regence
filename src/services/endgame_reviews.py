@@ -44,7 +44,7 @@ def _item(exercise_id: str, state: rules.ReviewState, now: dt.datetime) -> JsonO
             "interval_days": rules.interval_days(state.interval_index), "due": rules.is_due(state, now)}
 
 
-def _row_of(user_id: int, exercise_id: str) -> Select[tuple[EndgameReview]]:
+def _row_of(user_id: int, exercise_id: str) -> Select[EndgameReview]:
     return (select(EndgameReview).where(EndgameReview.user_id == user_id, EndgameReview.exercise_id == exercise_id)
             .with_for_update().execution_options(populate_existing=True))
 

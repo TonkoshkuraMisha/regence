@@ -29,7 +29,7 @@ Archived champion pages load their games on first access (src/db/seed.ensure_cha
 
 from collections.abc import Awaitable
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import PlainTextResponse
@@ -781,10 +781,12 @@ async def get_rating_history(
         .limit(limit)
     )).all()
 
-    points = []
+    points: list[JsonObject] = []
     for game_id, finished_at, white_id, result, w_initial, w_delta, b_initial, b_delta in reversed(rows):
         played_white = white_id == user.id
-        initial, delta = (w_initial, w_delta) if played_white else (b_initial, b_delta)
+        # The conditions above keep only games with a finish and the player's own side stored.
+        initial, delta = cast(tuple[int, int], (w_initial, w_delta) if played_white else (b_initial, b_delta))
+        finished_at = cast(datetime, finished_at)
         points.append({
             "game_id": game_id,
             "finished_at": finished_at.isoformat(),
@@ -901,7 +903,8 @@ async def get_user_games(
 
     rows = (await db.execute(games_query)).all()
     viewer_id = viewer.id if viewer else None
-    hidden = await kid_mode.hidden_kids(db, viewer_id, {uid for row in rows for uid in (row[-2], row[-1])})
+    players = {uid for *_, white_id, black_id in rows for uid in (white_id, black_id)}
+    hidden = await kid_mode.hidden_kids(db, viewer_id, players)
 
     items = []
     for (

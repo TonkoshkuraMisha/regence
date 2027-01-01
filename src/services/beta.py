@@ -18,6 +18,7 @@ import secrets
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from sqlalchemy import ColumnElement, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -167,7 +168,7 @@ async def active_counts(db: AsyncSession, invite_ids: list[int]) -> dict[int, in
         .where(User.invite_id.in_(invite_ids), games >= ACTIVE_MIN_GAMES)
         .group_by(User.invite_id)
     )
-    return {invite_id: count for invite_id, count in rows.all()}
+    return {cast(int, invite_id): count for invite_id, count in rows.all()}  # IN (invite_ids): never NULL
 
 
 async def revoke_invite(db: AsyncSession, moderator: User, invite_id: int) -> JsonObject:

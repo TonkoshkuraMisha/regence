@@ -34,7 +34,7 @@ router = APIRouter(dependencies=[Depends(rate_limit("watch", "RATE_LIMIT_PUZZLES
 RESULTS = FINISHED_RESULTS
 
 
-def _archive_query() -> tuple[Select[tuple[int, str, str, str | None, str | None, str | None, str | None]],
+def _archive_query() -> tuple[Select[int, str, str, str | None, str | None, str | None, str | None],
                             type[User], type[User]]:
     white, black = aliased(User), aliased(User)
     query = (

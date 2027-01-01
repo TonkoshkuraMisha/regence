@@ -108,7 +108,7 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> list[
     victims = {uid: locked[uid] for uid in victim_ids if uid in locked}
     # Read after the lock (task 39.107): a second decision about the same player waits on it and then sees the rows the
     # first committed. Read before it, the second added the same rows and failed on the unique key - a 500.
-    done: set[tuple[int, int]] = set()
+    done: set[tuple[int | None, int]] = set()
     for chunk in itertools.batched([g.id for g in games], IN_CHUNK, strict=False):
         done.update((game_id, user_id) for game_id, user_id in (await db.execute(
             select(RatingHistory.game_id, RatingHistory.user_id).where(

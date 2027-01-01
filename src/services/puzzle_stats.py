@@ -36,6 +36,7 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.db.dialect import take_lock
 from src.models.puzzle import Puzzle, PuzzleTheme, PuzzleThemeStat
 
 # Puzzles kept in a showcase: the most any caller shows (puzzles.demo_puzzles shows 2, a mode card 1); a few spare.
@@ -64,7 +65,7 @@ async def refresh(db: AsyncSession) -> int:
     if db.get_bind().dialect.name == "postgresql":
         # Before the read (see the module docstring): a second refresh waits here, and its read and DELETE then see the
         # first one's committed rows; a writer's mark_stale waits for this commit, or this lock for the writer's.
-        await db.execute(text("LOCK TABLE puzzle_theme_stats IN EXCLUSIVE MODE"))
+        await take_lock(db, text("LOCK TABLE puzzle_theme_stats IN EXCLUSIVE MODE"))
     partition = (PuzzleTheme.theme, Puzzle.stage)
     ranked = (
         select(

@@ -175,7 +175,7 @@ async def latest(db: AsyncSession, user_id: int) -> JsonObject:
     return {"unread": unread, "items": [view(n) for n in rows]}
 
 
-def unread_count(user_id: int) -> Select[tuple[int]]:
+def unread_count(user_id: int) -> Select[int]:
     """The query of a player's unread notifications count; served by the partial index ix_notifications_unread."""
     return select(func.count()).select_from(Notification).where(Notification.user_id == user_id,
                                                                  Notification.read_at.is_(None))
