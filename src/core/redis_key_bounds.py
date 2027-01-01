@@ -121,10 +121,10 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
         ("fixed key; member srem'd by clear_game_state, abort_game, _check_game_timeout",
          'one member per in_progress game (only for a DB in_progress game)'),
     "src/services/game_state.py: _recover_state_from_db: set: f'user:{db_game.black_player_id}:current_game'":
-        ('no TTL; delete_if_equal at game end (forget_current_game); stale link dropped by get_active_game_id',
+        ('no TTL; compare-and-delete at game end (clear script, forget_current_game); stale dropped by get_active_game_id',
          'one key per user, overwritten by the next game'),
     "src/services/game_state.py: _recover_state_from_db: set: f'user:{db_game.white_player_id}:current_game'":
-        ('no TTL; delete_if_equal at game end (forget_current_game); stale link dropped by get_active_game_id',
+        ('no TTL; compare-and-delete at game end (clear script, forget_current_game); stale dropped by get_active_game_id',
          'one key per user, overwritten by the next game'),
     'src/services/game_state.py: _recover_state_from_db: zadd: GAME_DEADLINES_KEY':
         ("fixed key; member zrem'd at game end (claim/clear_game_state) or by _check_game_timeout if not in_progress",
@@ -169,13 +169,13 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
         ("fixed key; member srem'd by clear_game_state, abort_game, _check_game_timeout",
          'one member per in_progress game'),
     "src/services/game_state.py: reconcile_unfinished_games: set: f'user:{uid}:current_game'":
-        ('no TTL; delete_if_equal at game end (forget_current_game); stale link dropped by get_active_game_id',
+        ('no TTL; compare-and-delete at game end (clear script, forget_current_game); stale dropped by get_active_game_id',
          'one per player of a running game'),
     "src/services/game_state.py: initialize_game: set: f'user:{black_id}:current_game'":
-        ('no TTL; delete_if_equal at game end (forget_current_game); stale link dropped by get_active_game_id',
+        ('no TTL; compare-and-delete at game end (clear script, forget_current_game); stale dropped by get_active_game_id',
          'one key per user, overwritten by the next game'),
     "src/services/game_state.py: initialize_game: set: f'user:{white_id}:current_game'":
-        ('no TTL; delete_if_equal at game end (forget_current_game); stale link dropped by get_active_game_id',
+        ('no TTL; compare-and-delete at game end (clear script, forget_current_game); stale dropped by get_active_game_id',
          'one key per user, overwritten by the next game'),
     'src/services/game_state.py: initialize_game: zadd: GAME_DEADLINES_KEY':
         ("fixed key; member zrem'd at game end (claim/clear_game_state) or by _check_game_timeout if not in_progress",

@@ -446,25 +446,18 @@ async def test_a_finished_game_restored_from_its_row_carries_its_recorded_end(re
 
 
 def _fail_the_cleanup_transaction(monkeypatch, client):
-    """Makes the MULTI that removes the reconciliation entry fail once, as a dropped Redis connection would."""
-    original = client.pipeline
+    """Makes the cleanup that removes the reconciliation entry fail once, as a dropped Redis connection would: the
+    cleanup is one Lua script (CLEAR_FINISHED_GAME_LUA, task 40.7), so its EVALSHA fails before the script runs."""
+    original = client.evalsha
     failed: list[bool] = []
 
-    def pipeline(*args, **kwargs):
-        pipe = original(*args, **kwargs)
-        execute = pipe.execute
+    async def evalsha(sha, numkeys, *keys_and_args):
+        if not failed and PENDING_FINISH_KEY in keys_and_args[:numkeys]:
+            failed.append(True)
+            raise ConnectionError("redis dropped the connection")
+        return await original(sha, numkeys, *keys_and_args)
 
-        async def failing_execute(*a, **k):
-            if not failed and any(cmd[0][0] == "ZREM" and cmd[0][1] == PENDING_FINISH_KEY for cmd in pipe.command_stack):
-                failed.append(True)
-                await pipe.reset()
-                raise ConnectionError("redis dropped the connection")
-            return await execute(*a, **k)
-
-        pipe.execute = failing_execute
-        return pipe
-
-    monkeypatch.setattr(client, "pipeline", pipeline)
+    monkeypatch.setattr(client, "evalsha", evalsha)
     return failed
 
 
@@ -473,7 +466,7 @@ async def test_a_failed_cleanup_after_the_finish_leaves_the_state_with_its_entry
     """
     The chain of Sentry REGENCE-API-D: the finish committed, then its Redis cleanup failed between removing the state
     and removing the reconciliation entry; a read restored the finished game with no result, and the pass announced a
-    second game_over with a draw by adjudication. The cleanup is one transaction now: a failure leaves the state and
+    second game_over with a draw by adjudication. The cleanup is one atomic script now: a failure leaves the state and
     its entry together, and the pass clears both with the real result, without the "not a registered outcome" error.
     """
     import logging

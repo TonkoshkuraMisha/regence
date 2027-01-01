@@ -160,6 +160,7 @@ dev = [
     "fakeredis==2.41.0",
     "hypothesis==6.170.27",
     "iniconfig==2.3.0",
+    "lupa==2.9",
     "mypy==2.5.0",
     "pillow==13.0.0",
     "pluggy==1.6.0",

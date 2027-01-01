@@ -292,6 +292,43 @@ class MockBatchPipeline:
         return [await getattr(self.redis, name)(*args, **kwargs) for name, args, kwargs in commands]
 
 
+async def _clear_finished_game(redis, keys: list[str], args: list[str]) -> int:
+    """The Python twin of game_state.CLEAR_FINISHED_GAME_LUA for the mock (the script runs on real Redis in
+    tests/integration/test_finish_cleanup_script_redis.py)."""
+    game_id = args[0]
+    state = await redis.hgetall(keys[0])
+    for uid in (state.get("white_id"), state.get("black_id")):
+        if uid:
+            mark = f"user:{uid}:current_game"
+            if await redis.get(mark) == game_id:
+                await redis.delete(mark)
+    await redis.delete(keys[0], keys[1], keys[2])
+    await redis.srem(keys[3], game_id)
+    await redis.zrem(keys[4], game_id)
+    await redis.zrem(keys[5], game_id)
+    return 1
+
+
+def _lua_twins() -> dict:
+    """The application's Lua scripts and their Python twins, by script text (MockScript)."""
+    from src.services.game_state import CLEAR_FINISHED_GAME_LUA
+    return {CLEAR_FINISHED_GAME_LUA: _clear_finished_game}
+
+
+class MockScript:
+    """
+    A Lua script registered on the mock (register_script): runs its Python twin from _lua_twins, so a script the mock has
+    no twin for fails loudly. The Lua itself is proved on real Redis in tests/integration.
+    """
+
+    def __init__(self, redis, script: str):
+        self.redis = redis
+        self.run = _lua_twins()[script]
+
+    async def __call__(self, keys=None, args=None, client=None):
+        return await self.run(self.redis, list(keys or []), [str(arg) for arg in args or []])
+
+
 class MockConnectionPool:
     """The pool of the mock: nothing to drop (src/worker/tasks._run disconnects the real one after every task)."""
 
@@ -324,6 +361,9 @@ class MockAsyncRedis:
 
     def pipeline(self, transaction=True):
         return MockPipeline(self) if transaction else MockBatchPipeline(self)
+
+    def register_script(self, script):
+        return MockScript(self, script)
 
     async def hmget(self, name, *keys):
         bucket = self.store.get(name, {})

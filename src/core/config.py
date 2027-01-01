@@ -89,8 +89,12 @@ class Settings(BaseSettings):
 
     # The database connection pool - per API process (src/db/session.py): permanent connections, how many can be
     # opened beyond them under load, and how many seconds a request waits for a free connection before getting an error.
-    DB_POOL_SIZE: int = 10
-    DB_MAX_OVERFLOW: int = 20
+    # 15 + 15 (task 40.7, load run 7 of 01.01.2027; was 10 + 20): a connection beyond the permanent ones is closed when
+    # it comes back, so a burst of game starts and finishes opened 197 connections in a minute, each on the event loop,
+    # while 21 were in use at once. The ceiling stays 30 per process; two APIs of an update keep 2 x 2 x 15 permanent
+    # connections beside the workers' within max_connections (tests/test_db_budget.py).
+    DB_POOL_SIZE: int = 15
+    DB_MAX_OVERFLOW: int = 15
     DB_POOL_TIMEOUT_S: float = 30.0
     # Session limits PostgreSQL enforces on every connection (task 43.6, src/db/session.server_settings), milliseconds,
     # 0 - none: a statement running longer is cancelled (a runaway query no longer holds a connection for ever), a lock
