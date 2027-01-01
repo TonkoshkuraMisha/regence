@@ -972,7 +972,8 @@ move latency — from sending `make_move` to receiving one's own `move_made`.
     # loadtest_NNNN players and their tokens (registration through the API is limited by IP)
     docker compose exec -T api         python -m scripts.loadtest.seed_users --count 400 > tokens.json
     python scripts/loadtest/ws_load.py --base-url http://localhost --tokens tokens.json --games 200
-    # cleanup: the players and their games
+    # cleanup: the players and their games - only once the analysis worker is idle (no task in the output)
+    docker compose exec -T worker celery -A src.worker.celery_app inspect active
     docker compose exec -T api python -m scripts.loadtest.seed_users --cleanup
 
 The client needs `websockets`, `httpx` and `chess` (they are in `uv.lock`). Exit code 1 on errors
@@ -1000,6 +1001,7 @@ every time). The client ran in its own container on the Docker network with `--c
 | 1                             | 10 ms      | 238 ms | 418 ms | 76.7 %                 | 87.6 %                | 7 WebSocket 403                 |
 | 2 (py-spy on both processes)  | 57 ms      | 469 ms | 620 ms | 35.6 %                 | 64.6 %                | 14 WebSocket 403, 1 move failed |
 | 3 (0.20.4, Redis pool 500)    | 14 ms      | 315 ms | 446 ms | 69.8 %                 | 90.1 %                | 4 WebSocket 403                 |
+| 4 (0.20.5, move copy in background) | 11 ms | 317 ms | 577 ms | 79.7 %                 | 89.7 %                | 5 WebSocket 403                 |
 
 G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Where the rest goes:
 - Spikes at the start and at the end: `accept_invite` p50 576 ms, `resign` (the finish) p50 1 s and up to 3 s, while
@@ -1015,6 +1017,15 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
 - Run 3, after 0.20.4 (the Redis pool cap, the open-file limit of 65536): no move failed, no `MaxConnectionsError` and no
   ERROR line in the API log; the spikes at the start (0-10 s: p95 269 ms) and at the finish (40-50 s: p95 466 ms)
   remain, between them p95 37-46 ms.
+- Run 4, after 0.20.5 (the database copy of a move written by the game's background task, the blocking Redis pool; 2
+  arenas playing): no move failed, no ERROR line in the API log, no Redis pool wait (`regence_redis_pool_waits_total`
+  0). Between the spikes p95 21-36 ms; the spikes remain: the start (0-10 s: p50 115 ms, p95 183 ms) and the finish
+  (40-50 s: p50 261 ms, p95 640 ms, max 2.9 s). By action (`regence_ws_action_seconds`, mean): `make_move` 54 ms,
+  `create_invite` 166 ms, `accept_invite` 638 ms, `resign` 1.06 s. A move's database copy took 48 ms on average
+  (`regence_db_copy_seconds`, 9132 copies), none superseded. So the start and the finish are what is left of G-8.
+- The cleanup ran 30 s after run 4, while the analysis worker was still on a test game: its personal puzzles then
+  pointed at a deleted player (Sentry REGENCE-API-H, one event; the same race as REGENCE-API-E after runs 1-3). Real
+  accounts are anonymised, never deleted, so only the test's cleanup can do this: wait for an idle worker first.
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.
