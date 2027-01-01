@@ -68,8 +68,10 @@ def test_two_apis_of_an_update_fit_with_their_steady_pools():
     An update starts the new API beside the old one and stops the old one once nginx knows the new one: up to
     HEALTH_WAIT_S + NGINX_RESOLVE_WAIT_S + STOP_GRACE_S (scripts/deploy/update.sh), and since 22.12.2026 with games going
     on - before, that overlap came during the drain. The pools of both stay open beside everything else; both bursting to
-    their overflow at once would not fit (161 of 120 then) and is not expected: the traffic is split between the two, and
-    10 of 120 connections were in use on 22.12.2026. A pool or a concurrency raised past even this fails here.
+    their overflow at once would not fit (162 of 120 then) and is not expected: the traffic is split between the two, and
+    10 of 120 connections were in use on 22.12.2026. Since task 40.7 (15 + 15 per process) the margin is 18 connections:
+    during the overlap the new API may open up to 48 before PostgreSQL refuses one. A pool or a concurrency raised past
+    even this fails here.
     """
     budget = _budget()
     needed = 2 * budget["api_steady"] + budget["others"]

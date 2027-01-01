@@ -92,7 +92,7 @@ groups:
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#celerynotifyqueuebacklog"
 
       - alert: RegenceDbPoolNearLimit
-        # Limit - (DB_POOL_SIZE + DB_MAX_OVERFLOW) × WEB_CONCURRENCY = (10 + 20) × 2 = 60 connections; threshold - 80%.
+        # Limit - (DB_POOL_SIZE + DB_MAX_OVERFLOW) × WEB_CONCURRENCY = (15 + 15) × 2 = 60 connections; threshold - 80%.
         expr: regence_db_pool_checked_out > 48
         for: 5m
         labels: {severity: warning}

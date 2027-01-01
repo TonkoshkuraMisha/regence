@@ -92,7 +92,7 @@ async def test_a_long_draw_counts_its_half_moves_from_the_game_not_the_telemetry
     game_id = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()["game_id"]
     shuffle = ["g1f3", "g8f6", "f3g1", "f6g8"] * 15  # 60 half-moves, legal from the start
     await set_state_fields(game_id, {"moves_uci": " ".join(shuffle)})
-    assert await state_manager.read_all_moves(game_id) == []  # no telemetry survived
+    assert (await state_manager.read_finished_game(game_id))[1] == []  # no telemetry survived
 
     await state_manager.finish_game(db_session, game_id, "1/2-1/2", termination="draw_agreement")
     record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()

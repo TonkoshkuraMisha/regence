@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.20.7"
+    VERSION: str = "0.20.8"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -89,8 +89,13 @@ class Settings(BaseSettings):
 
     # The database connection pool - per API process (src/db/session.py): permanent connections, how many can be
     # opened beyond them under load, and how many seconds a request waits for a free connection before getting an error.
-    DB_POOL_SIZE: int = 10
-    DB_MAX_OVERFLOW: int = 20
+    # 15 + 15 (task 40.7, load run 7 of 01.01.2027; was 10 + 20): a connection beyond the permanent ones is closed when
+    # it comes back, so a burst of game starts and finishes opened 197 connections in a minute, each on the event loop,
+    # while 21 were in use at once in both processes together (processes split sockets unevenly, so one may still
+    # overflow a little). The ceiling stays 30 per process; two APIs of an update keep 2 x 2 x 15 permanent connections
+    # beside the workers' within max_connections - 102 of 120, a margin of 18 during the overlap (tests/test_db_budget.py).
+    DB_POOL_SIZE: int = 15
+    DB_MAX_OVERFLOW: int = 15
     DB_POOL_TIMEOUT_S: float = 30.0
     # Session limits PostgreSQL enforces on every connection (task 43.6, src/db/session.server_settings), milliseconds,
     # 0 - none: a statement running longer is cancelled (a runaway query no longer holds a connection for ever), a lock

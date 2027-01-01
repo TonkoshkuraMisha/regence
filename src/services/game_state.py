@@ -742,6 +742,29 @@ def _log_task_failure(task: asyncio.Task[None]) -> None:
         logger.error("Background task %s failed", task.get_name(), exc_info=exc)
 
 
+# The cleanup of a recorded game in Redis as one script (task 40.7, clear_game_state): one round trip, atomic. KEYS: the
+# state hash, the command and move logs, the active games set, the clock deadlines and the pending finishes; ARGV[1]:
+# the game id. Each player's user:{id}:current_game mark goes only while it still names this game (task 43.3: a player
+# already in the next game keeps that link); the marks are named inside the script from the hash's white_id and
+# black_id, which is safe on the single Redis instance this project runs (a cluster would need them in KEYS).
+CLEAR_FINISHED_GAME_LUA = """
+local players = redis.call('HMGET', KEYS[1], 'white_id', 'black_id')
+for _, uid in ipairs(players) do
+    if uid and uid ~= '' then
+        local mark = 'user:' .. uid .. ':current_game'
+        if redis.call('GET', mark) == ARGV[1] then
+            redis.call('DEL', mark)
+        end
+    end
+end
+redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
+redis.call('SREM', KEYS[4], ARGV[1])
+redis.call('ZREM', KEYS[5], ARGV[1])
+redis.call('ZREM', KEYS[6], ARGV[1])
+return 1
+"""
+
+
 # The steps of recording a game's result, in order, each timed into regence_game_finish_phase_seconds (task 40.7,
 # _record_finish): the Redis reads; the game row's lock (with taking a connection, when the caller's session holds none
 # yet, and a lock wait); the players' locks; the rating, slot and move writes; building the PGN in a worker thread (the
@@ -1167,25 +1190,22 @@ class GameStateManager:
     async def clear_game_state(self, game_id: int) -> None:
         """
         Removes the game from Redis after the result is written: the state, the command and move logs, the "player in game"
-        marks (only while they still name this game - forget_current_game, task 43.3; with the hash already gone there
+        marks (only while they still name this game, task 43.3; with the hash already gone there
         are no players to read, and a stale mark is overwritten by the player's next game), the clock check deadline and
         the reconciliation entry (PENDING_FINISH_KEY) - every caller has recorded the game first.
 
-        The state and the entry go in one MULTI: all or nothing. Taken apart, a failure between them (MaxConnectionsError
-        under the load test of 01.01.2027) left the entry with the state gone; a read then restored the finished game
-        and the reconciliation announced it again (Sentry REGENCE-API-D). A failed MULTI leaves both, and the entry
-        retries the cleanup (review of #1008).
+        All of it is one Lua script (CLEAR_FINISHED_GAME_LUA, task 40.7): one round trip instead of about twelve (a
+        read, two WATCH/MULTI compare-and-deletes, a MULTI), and atomic - the state and the entry go together, all or
+        nothing. Taken apart, a failure between them (MaxConnectionsError under the load test of 01.01.2027) left the
+        entry with the state gone; a read then restored the finished game and the reconciliation announced it again
+        (Sentry REGENCE-API-D). A failed call leaves both, and the entry retries the cleanup (review of #1008). Under a
+        burst of finishes every round trip waited for the busy event loop: the cleanup took 275 ms on average in load
+        run 7.
         """
-        state = await self.redis.hgetall(self._get_key(game_id))
-        if state:
-            await self.forget_current_game(state.get("white_id"), game_id)
-            await self.forget_current_game(state.get("black_id"), game_id)
-        async with self.redis.pipeline(transaction=True) as pipe:
-            pipe.delete(self._get_key(game_id), f"game:{game_id}:commands", f"game:{game_id}:moves")
-            pipe.srem("active_games", str(game_id))
-            pipe.zrem(GAME_DEADLINES_KEY, str(game_id))
-            pipe.zrem(PENDING_FINISH_KEY, str(game_id))
-            await pipe.execute()
+        clear = self.redis.register_script(CLEAR_FINISHED_GAME_LUA)
+        await clear(keys=[self._get_key(game_id), f"game:{game_id}:commands", f"game:{game_id}:moves", "active_games",
+                          GAME_DEADLINES_KEY, PENDING_FINISH_KEY],
+                    args=[str(game_id)])
 
     async def forget_current_game(self, user_id: object, game_id: int) -> None:
         """
@@ -1197,13 +1217,18 @@ class GameStateManager:
             return
         await delete_if_equal(self.redis, f"user:{user_id}:current_game", str(game_id))
 
-    async def read_all_moves(self, game_id: int) -> list[JsonObject]:
+    async def read_finished_game(self, game_id: int) -> tuple[dict[str, str], list[JsonObject]]:
         """
-        Game move telemetry. Does not delete it: deletion happens after the result is committed to the DB
-        (clear_game_state), otherwise on a commit failure the retry would be left without moves.
+        The state hash and the move telemetry of a game whose end is claimed, in one round trip (task 40.7: a pipeline
+        without a transaction - both are final once the end is claimed, nothing writes them meanwhile). The telemetry
+        is not deleted here: it goes after the result is committed (clear_game_state), otherwise a failed commit would
+        leave the retry without moves.
         """
-        moves_raw = await self.redis.lrange(f"game:{game_id}:moves", 0, -1)
-        return [json.loads(m) for m in moves_raw]
+        pipe = self.redis.pipeline(transaction=False)
+        pipe.hgetall(self._get_key(game_id))
+        pipe.lrange(f"game:{game_id}:moves", 0, -1)
+        state, moves_raw = await pipe.execute()
+        return state, [json.loads(m) for m in moves_raw]
 
     @staticmethod
     def move_rows(game_id: int, telemetry: list[JsonObject]) -> list[JsonObject]:
@@ -2064,8 +2089,7 @@ class GameStateManager:
         phases = PhaseTimer(GAME_FINISH_PHASE_SECONDS)
         # Redis first, before any row lock (task 42.15): the state and the telemetry are final once the end is claimed,
         # and network I/O must not run while the game and both players are locked (bug class 3).
-        state = await self.redis.hgetall(self._get_key(game_id))
-        moves_telemetry = await self.read_all_moves(game_id)
+        state, moves_telemetry = await self.read_finished_game(game_id)
         phases.lap("redis_read")
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
         phases.lap("game_lock")
@@ -2250,7 +2274,7 @@ class GameStateManager:
         # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
         # would take the already-recorded branch and the follow-up (anti-cheat, analysis) would never run. A leftover
         # state stays in the pending registry; the reconciliation clears it through that branch. The registry entry goes
-        # with the state, in one transaction (clear_game_state; review of #1008): never before a failed clear.
+        # with the state, in one script (clear_game_state; review of #1008): never before a failed clear.
         try:
             await self.clear_game_state(game_id)
         except Exception:

@@ -350,7 +350,9 @@ For each section: what it does → files → where the data comes from → how i
   move, as `abort_game` does, so an arena no-show still scores the opponent and counts the no-show (task 51.6).
 - **Keys released by their owner (task 51.6).** A key a process releases after reading it - the player's game link
   `user:{id}:current_game`, the outage lock, the spectating back reference, a reservation or a lock - goes through
-  `redis.delete_if_equal` (compare and delete in one WATCH/MULTI), and the timeouts leader renews its key through
+  `redis.delete_if_equal` (compare and delete in one WATCH/MULTI) - at a recorded game's cleanup, the game links go in
+  the cleanup's one Lua script instead (`game_state.CLEAR_FINISHED_GAME_LUA`, task 40.7: one round trip, atomic, the
+  same compare) - and the timeouts leader renews its key through
   `redis.pexpire_if_equal`: a value someone else wrote in between is never deleted or extended. The guard
   `tests/test_no_get_then_delete.py` reads the syntax tree of `src/` and fails on a Redis GET followed by a DELETE of
   the same key (the safe exceptions are listed in it with their reasons); `tests/integration/test_key_release_real_redis.py`
