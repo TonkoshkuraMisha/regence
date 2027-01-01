@@ -61,6 +61,12 @@ x-backend: &backend
   cap_drop: ["ALL"]
   security_opt: ["no-new-privileges:true"]
   pids_limit: 512
+  # Open files per process (load test of 01.01.2027, review of #1903): Docker's default soft limit is 1024, and one API
+  # process holds a file per WebSocket, per Redis connection (up to REDIS_MAX_CONNECTIONS), per database connection and
+  # per Stockfish pipe - past 1024 every accept, connect and spawn fails at once. tests/test_redis_budget.py keeps the
+  # budget under this limit.
+  ulimits:
+    nofile: {soft: 65536, hard: 65536}
   logging: *logging
 
 services:

@@ -980,6 +980,25 @@ Results of 2026-11-11 (one host: 2 uvicorn processes, PostgreSQL, Redis, a worke
 In steady state p95 is 30–55 ms; the tail comes from the synthetic spike — 200 games start
 and finish almost simultaneously.
 
+Results of 2027-01-01 on the production server (4 vCPU, 8 GB; two API processes, the analysis worker with
+`WORKER_CPUS=1.0`, 14 arenas of house bots playing; the owner allowed this one run on the live server - ask again
+every time). The client ran in its own container on the Docker network with `--cpus 1`; 200 games × 40 plies:
+
+| Run                         | client p50 | p95    | p99    | moves ≤ 50 ms (server) | loop wake-ups ≤ 20 ms | errors                          |
+|-----------------------------|------------|--------|--------|------------------------|-----------------------|---------------------------------|
+| 1                           | 10 ms      | 238 ms | 418 ms | 76.7 %                 | 87.6 %                | 7 WebSocket 403                 |
+| 2 (py-spy on both processes) | 57 ms     | 469 ms | 620 ms | 35.6 %                 | 64.6 %                | 14 WebSocket 403, 1 move failed |
+
+G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Where the rest goes:
+- Spikes at the start and at the end: `accept_invite` p50 576 ms, `resign` (the finish) p50 1 s and up to 3 s, while
+  the database pool reached its ceiling (about 30 connections checked out per process) and the host CPU reached 74 %
+  over a minute.
+- The event loop was busy only 15-20 % of the time (py-spy). So moves wait on the database pool and on a CPU shared
+  with Stockfish and PostgreSQL, not on Python code in the loop.
+- The failed move: the Redis client's pool was exhausted (`MaxConnectionsError`). redis-py 8 caps a pool at 100; the
+  cap is now `REDIS_MAX_CONNECTIONS` (500).
+- The load-test cleanup failed on `rating_history` (the games are rated); `seed_users --cleanup` now clears it first.
+
 **Launch gate G-8 (task 40.7)** is measured on the server itself, not by the client: at least 99% of moves processed
 within 50 ms and 99% of event-loop wake-ups within 20 ms, from the API's own histograms. Take a snapshot before the
 load and check what the load added (inside the `api` container):

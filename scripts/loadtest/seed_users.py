@@ -26,6 +26,7 @@ from src.core.security import create_user_token
 from src.db.session import AsyncSessionLocal
 from src.models.game import Game
 from src.models.move import Move
+from src.models.rating_history import RatingHistory
 from src.models.user import User
 
 PREFIX = "loadtest_"
@@ -51,7 +52,13 @@ async def seed(count: int) -> list[dict]:
 
 
 async def cleanup() -> tuple[int, int]:
-    """Deletes the load-test players together with their games and moves."""
+    """
+    Deletes the load-test players together with their games, moves and rating history.
+
+    Every table that references games or users without ON DELETE CASCADE is cleared first (moves, rating_history):
+    the games are rated, so each finished one leaves rating_history rows, and the first production run (01.01.2027)
+    failed on that foreign key.
+    """
     async with AsyncSessionLocal() as db:
         user_ids = list((await db.execute(
             select(User.id).where(User.hashed_password == NO_LOGIN_MARKER)
@@ -61,6 +68,9 @@ async def cleanup() -> tuple[int, int]:
         game_ids = list((await db.execute(select(Game.id).where(or_(
             Game.white_player_id.in_(user_ids), Game.black_player_id.in_(user_ids),
         )))).scalars())
+        await db.execute(delete(RatingHistory).where(or_(
+            RatingHistory.user_id.in_(user_ids), RatingHistory.game_id.in_(game_ids),
+        )))
         if game_ids:
             await db.execute(delete(Move).where(Move.game_id.in_(game_ids)))
             await db.execute(delete(Game).where(Game.id.in_(game_ids)))
