@@ -797,6 +797,32 @@ async def test_a_move_writes_its_telemetry_row_in_its_own_transaction(duo):
     assert len(await state_manager.read_all_moves(GID)) == 1
 
 
+async def test_the_game_ending_move_queues_no_copy_and_the_finish_writes_the_final_state(duo, monkeypatch, db_session):
+    """
+    Review of #1910: a copy of the mating move would hold a second pool connection while the finish held the row. The
+    finish writes the whole final state from Redis instead - the side to move and the last move's time included.
+    """
+    from src.models.game import Game, GameStatus
+
+    white, black, _ = duo
+    fen = "6k1/5ppp/8/8/8/8/8/R6K w - - 0 1"
+    db_session.add(Game(id=7005, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                        base_time_ms=180000, increment_ms=0, board_fen=fen, initial_fen=fen, turn="w"))
+    await db_session.commit()
+    await state_manager.initialize_game(7005, white.id, black.id, 180000, 0, start_fen=fen)
+    copies: list[int] = []
+
+    async def record_copy(db, game_id, res):
+        copies.append(game_id)
+
+    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", record_copy)
+    await _run(white, [{"action": "make_move", "game_id": 7005, "move": "a1a8"}])
+    assert copies == []
+    db_session.expire_all()
+    row = await db_session.get(Game, 7005)
+    assert row.status == GameStatus.COMPLETED and row.turn == "b" and row.last_move_at and row.state_version == 1
+
+
 async def test_the_mate_and_game_over_go_out_before_the_follow_up_work(duo, monkeypatch, db_session):
     """
     Task 39.11: the anti-cheat, the next Swiss round and the analysis wait until the players got the last move and
@@ -940,12 +966,36 @@ async def test_copies_replaced_while_they_waited_are_skipped(monkeypatch):
 
     monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", copy)
     await state_manager.queue_db_copy(GID, {"state_version": 1})
-    await first_started.wait()                                   # version 1 is being written
+    await asyncio.wait_for(first_started.wait(), timeout=5)      # version 1 is being written
     for version in (2, 4, 3):                                    # 3 arrives after 4 (two sockets)
         await state_manager.queue_db_copy(GID, {"state_version": version})
     release.set()
     await state_manager.settle_followups()
     assert written == [1, 4]
+    assert GID not in state_manager._db_copy_running and GID not in state_manager._db_copy_latest
+
+
+async def test_a_copy_cancelled_at_shutdown_queues_the_game_for_the_catch_up(monkeypatch):
+    """
+    A shutdown whose settle ran out of time cancels the copies still waiting for a connection (src/main.py): the game
+    goes to the catch-up, which copies the state from Redis - the copy in flight and the one queued behind it are kept.
+    """
+    from src.services.game_state import DB_SYNC_PENDING_KEY
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    started = asyncio.Event()
+
+    async def stuck(db, game_id, res):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", stuck)
+    await state_manager.queue_db_copy(GID, {"state_version": 1})
+    await asyncio.wait_for(started.wait(), timeout=5)
+    await state_manager.queue_db_copy(GID, {"state_version": 2})
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(state_manager.settle_followups(), timeout=0.2)
+    await asyncio.sleep(0)
+    assert await state_manager.redis.zscore(DB_SYNC_PENDING_KEY, str(GID)) is not None
     assert GID not in state_manager._db_copy_running and GID not in state_manager._db_copy_latest
 
 

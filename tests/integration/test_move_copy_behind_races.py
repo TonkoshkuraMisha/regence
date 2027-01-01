@@ -2,7 +2,7 @@
 Task 40.7 on a real PostgreSQL: the games-table copy after a move is written behind the move (game_state.queue_db_copy),
 in its own session, under the row lock every copy and the finish take. A finish that holds the row makes the queued copy
 wait - the move action does not wait with it - and once the finish commits, the copy leaves the finished row as it is.
-Copies queued while one waits collapse into the newest, which is the one the row ends with.
+Copies queued while one waits end with the newest on the row (the skip itself is proved in tests/test_ws_actions.py).
 """
 
 import asyncio
@@ -23,6 +23,8 @@ pytestmark = [
 # Long enough for a blocked copy to show that it waits, short enough for the suite.
 BLOCKED_PROBE_S = 0.5
 FINAL_FEN = "8/8/8/8/8/8/8/K6k w - - 0 60"
+# The recorded PGN of a finish (headers, clocks) - a move copy carries only the raw move list.
+FINAL_PGN = '[Event "Regence"]\n\n1. e4 { [%clk 0:02:58] } 1-0'
 
 
 async def _game(pg) -> int:
@@ -55,7 +57,9 @@ async def test_a_copy_queued_behind_the_move_waits_for_the_finish_and_leaves_it(
     async with pg() as finishing:
         row = (await finishing.execute(select(Game).where(Game.id == game_id).with_for_update())).scalar_one()
         row.result, row.termination = "1-0", "resignation"
-        row.status, row.board_fen, row.state_version = GameStatus.COMPLETED, FINAL_FEN, 41
+        # The finish writes the Redis version after the last move: the same version the last move's copy carries,
+        # so only the status check keeps the copy off the finished row.
+        row.status, row.board_fen, row.pgn, row.state_version = GameStatus.COMPLETED, FINAL_FEN, FINAL_PGN, 40
         await finishing.flush()
         # The last move's copy: queuing returns at once, the copy itself waits for the finish's lock.
         await asyncio.wait_for(state_manager.queue_db_copy(game_id, _move(40)), timeout=BLOCKED_PROBE_S)
@@ -65,7 +69,7 @@ async def test_a_copy_queued_behind_the_move_waits_for_the_finish_and_leaves_it(
     await state_manager.settle_followups()
     async with pg() as db:
         row = await db.get(Game, game_id)
-        assert (row.status, row.board_fen, row.state_version) == (GameStatus.COMPLETED, FINAL_FEN, 41)
+        assert (row.status, row.board_fen, row.pgn, row.state_version) == (GameStatus.COMPLETED, FINAL_FEN, FINAL_PGN, 40)
 
 
 async def test_copies_queued_while_one_waits_end_with_the_newest(pg, behind):

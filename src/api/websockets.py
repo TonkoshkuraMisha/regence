@@ -1080,8 +1080,8 @@ async def _make_move(ctx: ActionContext, data: JsonObject) -> None:
         await state_manager.queue_db_copy(gid, res)
         return
 
-    if move_data:
-        await state_manager.queue_db_copy(gid, res)
+    # The game-ending move queues no copy (task 40.7, review of #1910): the finish below writes the whole final state from
+    # Redis under the row lock; a copy would only hold a second connection from the pool while it waited for that lock.
 
     # game_over: mate/stalemate/a draw by the rules - or a flag detected on a move attempt.
     game_result, termination = res["result"], res["termination"]

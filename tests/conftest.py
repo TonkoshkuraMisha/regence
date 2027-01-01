@@ -602,6 +602,11 @@ def inline_followups(monkeypatch):
     """
     from src.services.game_state import state_manager
     monkeypatch.setattr(state_manager, "followups_inline", True)
+    # The copy queue after a move (task 40.7) and the background tasks start empty in every test: a test that failed
+    # with a copy waiting must not make a later one skip its copy or wait for ever.
+    monkeypatch.setattr(state_manager, "_db_copy_latest", {})
+    monkeypatch.setattr(state_manager, "_db_copy_running", set())
+    monkeypatch.setattr(state_manager, "_followups", set())
 
 
 @pytest.fixture(autouse=True)

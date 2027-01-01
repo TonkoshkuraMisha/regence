@@ -98,7 +98,7 @@ DB_SYNC_PENDING = Gauge(
     multiprocess_mode="mostrecent",
 )
 DB_SYNC_FAILURES = Counter(
-    "regence_db_sync_failures_total", "Failed copies of a game's state to the database right after a move",
+    "regence_db_sync_failures_total", "Failed copies of a game's state to the database after a move",
 )
 # Task 40.7 (load test of 01.01.2027): the copy after a move is written behind the move (game_state.queue_db_copy). The
 # histogram is the time from queuing a copy to its write - the wait for a database connection included, so the next

@@ -1499,21 +1499,34 @@ class GameStateManager:
         queued = self._db_copy_latest.get(game_id)
         if queued is not None:
             DB_COPIES_SUPERSEDED.inc()
-        # Two moves of one game can reach here in either order (two sockets): the newer version stays queued.
+        # Two moves of one game can reach here in either order (two sockets): the newer version stays queued. The time
+        # kept is the oldest unwritten state's, so regence_db_copy_seconds shows how long the row lagged, not the wait
+        # of the copy that replaced it.
         if queued is None or int(res.get("state_version") or 0) >= int(queued[0].get("state_version") or 0):
-            self._db_copy_latest[game_id] = (res, time.perf_counter())
+            self._db_copy_latest[game_id] = (res, queued[1] if queued is not None else time.perf_counter())
         if game_id in self._db_copy_running:
             return
         self._db_copy_running.add(game_id)
         await self._in_background(self._write_queued_db_copies(game_id), f"db_copy:{game_id}")
 
     async def _write_queued_db_copies(self, game_id: int) -> None:
-        """The copy task of one game (queue_db_copy): writes the newest queued copy until none is left."""
+        """
+        The copy task of one game (queue_db_copy): writes the newest queued copy until none is left. Cancelled (a
+        shutdown whose settle_followups ran out of time, src/main.py), it queues the game for the catch-up first - the
+        catch-up copies the state from Redis, so the copy in flight and any queued behind it are not lost.
+        """
         try:
             while (queued := self._db_copy_latest.pop(game_id, None)) is not None:
                 res, queued_at = queued
                 await self._write_move_copy(game_id, res)
                 DB_COPY_SECONDS.observe(time.perf_counter() - queued_at)
+        except asyncio.CancelledError:
+            self._db_copy_latest.pop(game_id, None)
+            try:
+                await asyncio.shield(self.mark_db_sync_pending(game_id))
+            except Exception:
+                logger.exception("Could not queue game %s for the database catch-up at a cancelled copy", game_id)
+            raise
         finally:
             self._db_copy_running.discard(game_id)
 
@@ -2091,6 +2104,14 @@ class GameStateManager:
                 db_game.white_time_ms = int(state["white_time_ms"])
             if state.get("black_time_ms"):
                 db_game.black_time_ms = int(state["black_time_ms"])
+            # The side to move and the last move's time too (task 40.7): the game-ending move queues no copy of its own
+            # (websockets._make_move) - the finish writes the whole final state from Redis in one locked transaction.
+            # The side to move comes from the final position: a game-ending move leaves the state's "turn" unchanged.
+            fen_fields = str(state.get("board_fen") or "").split()
+            if len(fen_fields) > 1 and fen_fields[1] in ("w", "b"):
+                db_game.turn = fen_fields[1]
+            if state.get("last_move_at"):
+                db_game.last_move_at = int(state["last_move_at"])
             if not final_pgn:
                 final_pgn = state.get("pgn")
 
