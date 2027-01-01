@@ -89,15 +89,15 @@ class Settings(BaseSettings):
 
     # The database connection pool - per API process (src/db/session.py): permanent connections, how many can be
     # opened beyond them under load, and how many seconds a request waits for a free connection before getting an error.
-    # 12 + 8 with three API processes (task 40.7, load run 8 of 01.01.2027; was 15 + 15 with two, 10 + 20 before): a
+    # 10 + 15 with three API processes (task 40.7, load run 8 of 01.01.2027; was 15 + 15 with two, 10 + 20 before): a
     # connection beyond the permanent ones is closed when it comes back, so run 7's burst of game starts and finishes
-    # opened 197 connections in a minute, each on the event loop, while 21 were in use at once in both processes
-    # together; run 8 at 15 + 15 opened 81. Three processes share the same ceiling, 60 connections per API container
-    # (docker-compose.prod.yml WEB_CONCURRENCY): 3 x 12 permanent ones still hold run 8's peak. Two APIs of an update keep
-    # 2 x 3 x 12 permanent connections beside the workers' within max_connections - 114 of 120 - and one API at its full
-    # pools needs 102 (tests/test_db_budget.py).
-    DB_POOL_SIZE: int = 12
-    DB_MAX_OVERFLOW: int = 8
+    # opened 197 connections in a minute, each on the event loop; run 8 at 15 + 15 opened 81. At a scrape both
+    # processes together had 21 in use (run 7) and 19 (run 8), so 3 x 10 permanent ones hold a burst as 2 x 15 did. The
+    # ceiling per process is 25: processes split sockets unevenly, and one reached 28 of its 30 under py-spy (run 6). Two
+    # APIs of an update keep 2 x 3 x 10 permanent connections beside the workers' - 102 of max_connections 120, a margin
+    # of 18 during the overlap as before - and one API at its full pools needs 117 (tests/test_db_budget.py).
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 15
     DB_POOL_TIMEOUT_S: float = 30.0
     # Session limits PostgreSQL enforces on every connection (task 43.6, src/db/session.server_settings), milliseconds,
     # 0 - none: a statement running longer is cancelled (a runaway query no longer holds a connection for ever), a lock
