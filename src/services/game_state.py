@@ -278,6 +278,13 @@ def clock_datetime(clock: Clock) -> datetime.datetime:
 # The move itself is safe in Redis; the timeout loop leader catches the copy up (sync_pending_games), and the entry
 # leaves the set only when the database holds the version that Redis holds.
 DB_SYNC_PENDING_KEY = "games:db_sync_pending"
+# The field of a finished game's hash restored from its recorded row (_recover_state_from_db): the result is in the
+# database already, so the reconciliation must not take the hash for a finish still to record. A finish whose Redis
+# cleanup failed after the commit (MaxConnectionsError under the load test of 01.01.2027) can leave the game in
+# PENDING_FINISH_KEY with its hash gone; the next read of the state brought the game back from its row with status
+# "completed" and no result, and the pass finished it "again": an error "not a registered outcome" and a second
+# game_over to both players with a draw by adjudication (Sentry REGENCE-API-D).
+DB_RECORDED_FIELD = "db_recorded"
 # The name prefix of a game's copy task (queue_db_copy): the shutdown tells a cancelled copy (queued for the catch-up)
 # from a dropped follow-up (src/main.py).
 DB_COPY_TASK_PREFIX = "db_copy:"
@@ -1027,6 +1034,13 @@ class GameStateManager:
                 # regular finish clears the hash at once.
                 if status_str != "in_progress" and db_game.finished_at is not None:
                     state["ended_at"] = str(int(as_utc(db_game.finished_at).timestamp() * 1000))
+                # A finished game carries its recorded end and the mark that it is recorded (DB_RECORDED_FIELD).
+                if status_str != "in_progress":
+                    state[DB_RECORDED_FIELD] = "1"
+                    if db_game.result:
+                        state["result"] = db_game.result
+                    if db_game.termination:
+                        state["termination"] = db_game.termination
                 # The odds with a giver, so a rematch of a restored (finished) game gives them again (re-audit 12.12).
                 if db_game.odds_kind and db_game.odds_giver in ("white", "black"):
                     state["odds_kind"], state["odds_giver"] = db_game.odds_kind, db_game.odds_giver
@@ -2731,6 +2745,10 @@ class GameStateManager:
         """
         raw = await self.redis.hgetall(self._get_key(game_id))
         status = raw.get("status") if raw else None
+        if raw and raw.get(DB_RECORDED_FIELD):
+            # Restored from its recorded row: nothing to record and nothing to announce again.
+            await self.redis.zrem(PENDING_FINISH_KEY, str(game_id))
+            return None
 
         if status == "completed":
             result, termination = recorded_end(game_id, raw.get("result"), raw.get("termination"))

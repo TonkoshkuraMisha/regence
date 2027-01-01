@@ -427,3 +427,56 @@ async def test_a_pending_finish_whose_game_has_its_row_keeps_being_retried(real_
     for _ in range(5):
         await state_manager.reconcile_unfinished_games(now_ms=_after_grace())
     assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is not None
+
+
+async def test_a_finished_game_restored_from_its_row_carries_its_recorded_end(real_redis, session_factory, db_session,
+                                                                             caplog):
+    """
+    A finished game brought back from its row (post-game chat, rematch, a reconnect) carried status "completed" and no
+    result (Sentry REGENCE-API-D, 01.01.2027). The restored hash has the recorded end and the mark that it is recorded;
+    the passes leave it alone, and it stays for the chat.
+    """
+    import logging
+
+    from src.services.game_state import DB_RECORDED_FIELD
+    game, white, black = await _make_game(db_session, init_redis=False)
+    game.status, game.result, game.termination = GameStatus.COMPLETED, "1-0", "resignation"
+    await db_session.commit()
+
+    restored = await state_manager.get_game_state(game.id, viewer_id=white.id)
+    assert restored["status"] == "completed" and restored["result"] == "1-0"
+    raw = await real_redis.hgetall(state_manager._get_key(game.id))
+    assert (raw["result"], raw["termination"], raw[DB_RECORDED_FIELD]) == ("1-0", "resignation", "1")
+
+    manager = DummyManager()
+    with caplog.at_level(logging.ERROR):
+        for _ in range(2):  # the first pass would queue it, the second would finish it
+            report = await state_manager.reconcile_unfinished_games(_after_grace(), manager=manager)
+            assert report["finished"] == []
+        await state_manager.settle_followups()
+    assert manager.sent == []
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is None
+    assert await real_redis.exists(state_manager._get_key(game.id))
+    assert "not a registered outcome" not in caplog.text
+    row = await _db_game(session_factory, game.id)
+    assert (row.result, row.termination) == ("1-0", "resignation")
+
+
+async def test_a_recorded_hash_already_in_the_finish_queue_leaves_it_quietly(real_redis, session_factory, db_session):
+    """
+    The chain of Sentry REGENCE-API-D: a finish whose Redis cleanup failed after the commit left the game in the finish
+    queue with its hash gone; a read of the state restored it from the row; the pass then "finished" it again with no
+    result - an error and a second game_over with a draw by adjudication. Now the queue entry is dropped quietly.
+    """
+    from src.services.game_state import DB_RECORDED_FIELD
+    game, white, black = await _make_game(db_session, init_redis=False)
+    game.status, game.result, game.termination = GameStatus.COMPLETED, "0-1", "checkmate"
+    await db_session.commit()
+    await state_manager.get_game_state(game.id, viewer_id=black.id)
+    await real_redis.zadd(PENDING_FINISH_KEY, {str(game.id): 1})
+    manager = DummyManager()
+    report = await state_manager.reconcile_unfinished_games(_after_grace(), manager=manager)
+    await state_manager.settle_followups()
+    assert report["finished"] == [] and manager.sent == []
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is None
+    assert (await real_redis.hgetall(state_manager._get_key(game.id)))[DB_RECORDED_FIELD] == "1"
