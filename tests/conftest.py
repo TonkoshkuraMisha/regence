@@ -651,6 +651,7 @@ def inline_followups(monkeypatch):
     # with a copy waiting must not make a later one skip its copy or wait for ever.
     monkeypatch.setattr(state_manager, "_db_copy_latest", {})
     monkeypatch.setattr(state_manager, "_db_copy_running", set())
+    monkeypatch.setattr(state_manager, "_db_copy_task_on", False)
     monkeypatch.setattr(state_manager, "_followups", set())
 
 

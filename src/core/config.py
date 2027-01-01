@@ -235,7 +235,8 @@ class Settings(BaseSettings):
     WEB_PUSH_SUBJECT: str = "https://regence.club"
 
     # Observability (src/core/observability.py): Sentry is off while SENTRY_DSN is empty.
-    # The share of requests with performance tracing: 0 - errors only.
+    # The share of requests with performance tracing: 0 - errors only, and tracing is then off altogether (no spans are
+    # built, src/core/observability.init_sentry).
     SENTRY_DSN: str = ""
     SENTRY_TRACES_SAMPLE_RATE: float = 0.0
     # Logs (src/core/logging_setup.py): the format json / text / auto (json in production), the level, an optional file

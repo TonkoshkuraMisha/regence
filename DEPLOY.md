@@ -1052,6 +1052,13 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
   loops are busy and the other games' moves wait; between them a move takes 9-11 ms. Hence a third API process
   (`WEB_CONCURRENCY` 3, each pool 10 + 15: as many permanent connections as before, 25 at most per process). See the
   box at the top of section 3 for the server's `.env`.
+- Run 9, after 0.20.9 (three processes): moves within 50 ms 79.2 %, no errors, the API at about 1 GB of its 2. The host's
+  CPU was 94-97 % busy in the start and finish windows (the API 2.1-2.3 cores, PostgreSQL up to 1, the load client 1,
+  the analysis worker 1), so the third process had no core to run on; the API spends about 8 ms of CPU per move.
+- Run 10, py-spy at 25 Hz on one API process (latencies distorted, only the shape counts): the loop idled 30 %, socket
+  writes took 22 % (PostgreSQL about 9, Redis about 6, WebSocket about 2) and Sentry 6-10 %. Sentry's Redis and SQL
+  integrations cost about 65 us of CPU per command whatever the sample rate. Hence, with a zero rate, no tracing and no
+  such integrations, and the move copies written in one statement for every game each 100 ms.
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.
