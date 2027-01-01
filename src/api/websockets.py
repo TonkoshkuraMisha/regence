@@ -44,6 +44,7 @@ import chess
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.websockets import WebSocketState
 
 from src.api.deps import check_ws_origin, get_current_user_ws
 from src.api.fair_play import remember_player_ip
@@ -1396,6 +1397,15 @@ async def matchmaking_endpoint(
     except WebSocketDisconnect as closed:
         # The close code distinguishes a page reload / tab close (1001, 1005) from a network drop (1006).
         logger.info("ws_disconnected", extra={"close_code": closed.code})
+    except RuntimeError:
+        # The server closed this socket itself while the loop waited for a message (ConnectionManager._close_quietly:
+        # a slow socket, a session revoked, a send to a peer that is leaving): starlette then refuses receive_text with a
+        # RuntimeError. That is the end of an ordinary connection, not a failure - the load test of 01.01.2027 logged 22
+        # of them as errors, each one a Sentry event. Any other RuntimeError is still a failure.
+        if getattr(websocket, "application_state", None) is WebSocketState.DISCONNECTED:
+            logger.info("ws_disconnected", extra={"closed_by": "server"})
+        else:
+            logger.exception("WebSocket unexpected error for user %s", current_user.id)
     except Exception:
         logger.exception("WebSocket unexpected error for user %s", current_user.id)
     finally:
