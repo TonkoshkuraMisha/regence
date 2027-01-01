@@ -715,7 +715,8 @@ is logged as an error: failures of WS actions, of the timeout loop, of backgroun
 headers, request bodies and IPs are not sent; the user is only a numeric id, and e-mail addresses, IPs, tokens and
 link tokens are masked in every message, stack and breadcrumb (`src/core/privacy_scrub.py`, on the page
 `frontend/src/services/sentryScrub.ts`). Log lines pass the same masking. `SENTRY_TRACES_SAMPLE_RATE` (for example, `0.05`) enables
-sampled performance tracing. For the page (project `regence-web`) the DSN is set at image build time:
+sampled performance tracing; it also brings back Sentry's Redis, asyncpg and SQLAlchemy integrations, about 65 us of CPU
+per command and query (left out at 0, task 40.7). For the page (project `regence-web`) the DSN is set at image build time:
 `VITE_SENTRY_DSN` in `.env` next to compose (passed as a build argument of the `web` service; in development — `frontend/.env`).
 **Page source maps** (readable traces instead of `index-4f3a.js:1:20431`): when the `web` image is built with a token, the maps
 are uploaded to Sentry (`@sentry/vite-plugin`, `frontend/vite.config.ts`) and removed from the build — the site does not serve them. The token is
