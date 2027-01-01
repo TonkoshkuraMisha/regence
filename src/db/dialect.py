@@ -24,7 +24,7 @@ async def take_lock(db: AsyncSession, statement: TextClause, params: dict[str, A
     autoflushes before every statement, Core text() included (2.0 did it only before ORM statements): the objects the
     caller has added would then be written before the lock is taken, outside the order the lock exists to keep (the
     race-proofed paths of moderation, account_state and the guardian letters, task 39.247). They are flushed by the next
-    ORM statement after the lock, as before.
+    statement after the lock.
     """
     with db.no_autoflush:
         await db.execute(statement, params)

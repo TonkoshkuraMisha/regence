@@ -3,7 +3,7 @@ A lock is taken before the caller's pending writes, on a real PostgreSQL (task 3
 before every statement, Core text() included, so xact_lock would first write what the caller had added and only then
 queue on the lock: the write lands outside the order the lock keeps, and a holder of the lock that writes the same key
 then waits on the queued caller's row while the caller waits on its lock - a deadlock. dialect.take_lock runs the lock
-without an autoflush; the pending row is written by the next ORM statement, after the lock, as in 2.0. The API's sessions
+without an autoflush; the pending row is written by the next statement, after the lock. The API's sessions
 do not autoflush at all (make_session_factory); the Celery tasks' do (worker.tasks._task_sessions), so the queued
 session here is a task's.
 """
