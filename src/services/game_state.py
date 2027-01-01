@@ -85,11 +85,13 @@ from src.core.observability import (
     DB_COPY_SECONDS,
     DB_SYNC_FAILURES,
     DB_SYNC_PENDING,
+    GAME_FINISH_PHASE_SECONDS,
     GAME_RECORD_FAILURES,
     GAMES_FINISHED,
     LAG_REFUND_MS,
     MOVES_REJECTED,
     TIMEOUT_CHECK_FAILURES,
+    PhaseTimer,
     bounded_label,
 )
 from src.core.types import JsonObject
@@ -738,6 +740,14 @@ def _log_task_failure(task: asyncio.Task[None]) -> None:
     """
     if not task.cancelled() and (exc := task.exception()) is not None:
         logger.error("Background task %s failed", task.get_name(), exc_info=exc)
+
+
+# The steps of recording a game's result, in order, each timed into regence_game_finish_phase_seconds (task 40.7,
+# _record_finish): the Redis reads; the game row's lock (with taking a connection, when the caller's session holds none
+# yet, and a lock wait); the players' locks; the rating, slot and move writes; building the PGN in a worker thread (the
+# wait for a thread of the shared default executor included); the product events and arena points; the commit; the
+# Redis cleanup.
+FINISH_PHASES = ("redis_read", "game_lock", "player_locks", "writes", "replay", "events", "commit", "cleanup")
 
 
 class GameStateManager:
@@ -2040,18 +2050,25 @@ class GameStateManager:
         (SELECT ... FOR UPDATE) and re-read from the DB bypassing the session's identity map, so
         a repeated call will not credit the rating a second time. The locks hold no network I/O and no heavy CPU work
         on the event loop (task 42.15): the Redis state and the telemetry are read before the first lock, and the opening
-        code and the replay of the game for its PGN run in a worker thread (task 40.7).
+        code and the replay of the game for its PGN run in a worker thread (task 40.7). Each step of a recorded finish is
+        timed into regence_game_finish_phase_seconds (task 40.7), phases FINISH_PHASES.
 
         The (result, termination) pair is checked against the outcome registry first (task 35.3): a pair it does not
         allow is a programming error and raises InvalidOutcome before anything is written (the database CHECK is the
         second line). A legacy code such as "agreement" left in a Redis state is written as its registry code.
         """
         reason = validate_outcome(result, termination)
+        # Each step of a recorded finish is timed (task 40.7, regence_game_finish_phase_seconds), so a load test names the
+        # step a slow finish waits in; reported at the end, so a finish that records nothing (no row, already recorded) or
+        # fails is not timed.
+        phases = PhaseTimer(GAME_FINISH_PHASE_SECONDS)
         # Redis first, before any row lock (task 42.15): the state and the telemetry are final once the end is claimed,
         # and network I/O must not run while the game and both players are locked (bug class 3).
         state = await self.redis.hgetall(self._get_key(game_id))
         moves_telemetry = await self.read_all_moves(game_id)
+        phases.lap("redis_read")
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
+        phases.lap("game_lock")
         if not db_game:
             # Nothing can ever record this result (task 39.216): the game's row was never committed. Its pending entry
             # goes now - left, every reconciliation pass "finished" it again and re-sent game_over, forever - and its
@@ -2082,6 +2099,7 @@ class GameStateManager:
             locked_users[uid] = locked
         white_user = locked_users[db_game.white_player_id]
         black_user = locked_users[db_game.black_player_id]
+        phases.lap("player_locks")
 
         # The rating and the number of games played -- separately per time-control category of this
         # game (bullet/blitz/rapid/classical), not one overall count.
@@ -2167,6 +2185,7 @@ class GameStateManager:
         # The record is built from the authoritative move line - the game state's moves_uci (task 35.3), or for a state
         # from before it the telemetry list. The telemetry only adds [%clk], and only when it is the same line move for
         # move: after a Redis loss the list holds just the moves made since the recovery (review 03.12.2026, C-01).
+        phases.lap("writes")
         line = str((state or {}).get("moves_uci") or "").split() or [
             str(m.get("notation")) for m in moves_telemetry if m.get("notation")]
         recorded = None
@@ -2208,6 +2227,9 @@ class GameStateManager:
             if meta["eco"]:
                 db_game.eco = meta["eco"]
 
+        # The PGN step is timed on its own (review of task 40.7): its worker thread comes from the default executor shared
+        # with bots, imports and the arenas, so a finish may wait there for a thread while it holds the row locks.
+        phases.lap("replay")
         # The result's own writes are flushed first, outside the events' savepoint: a refusal of them (the ledger's
         # UNIQUE - the second line against a double rating) must fail the finish as itself, not be logged as "product
         # event not recorded" (review of task 40.7).
@@ -2222,8 +2244,9 @@ class GameStateManager:
         # The berserk marks of the game state too (task 39.207, berserked_sides).
         await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line),
                                              berserked=berserked_sides(state))
+        phases.lap("events")
         await db.commit()
-        GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
+        phases.lap("commit")
         # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
         # would take the already-recorded branch and the follow-up (anti-cheat, analysis) would never run. A leftover
         # state stays in the pending registry; the reconciliation clears it through that branch. The registry entry goes
@@ -2232,6 +2255,14 @@ class GameStateManager:
             await self.clear_game_state(game_id)
         except Exception:
             logger.exception("Game %s is recorded, but its Redis cleanup failed; the reconciliation will clear it", game_id)
+        phases.lap("cleanup")
+        # Metrics after the commit must never fail a recorded finish (audit 39.84: the retry would skip the follow-up) - a
+        # multiprocess metrics file that cannot grow is logged, not raised.
+        try:
+            GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
+            phases.report()
+        except Exception:
+            logger.exception("Game %s is recorded, but its finish metrics failed", game_id)
 
         # The anti-cheat, the next Swiss round and the analysis run after the broadcast (finish_game_deferred).
         return {
