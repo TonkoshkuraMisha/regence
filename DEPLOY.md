@@ -784,7 +784,7 @@ Off by default — the pricing model (25.1) will turn it on. Bot moves, puzzles 
 
 **Alerts.** The ready rules are in `ops/prometheus/alerts.yml` (verified with `promtool`): a target not responding, 5xx share > 2%,
 95th percentile of a move > 0.5 s, the `analysis` queue > 50 (10 min) and `simulation` > 500 (30 min), the DB pool 80% busy
-(of the API's 60 connections: `DB_POOL_SIZE` 15 + `DB_MAX_OVERFLOW` 15 and two processes; the workers keep their own
+(of the API's 60 connections: `DB_POOL_SIZE` 12 + `DB_MAX_OVERFLOW` 8 and three processes; the workers keep their own
 small pools), engine pool refusals, host CPU > 85%
 (needs `node_exporter`, job `node`), failures of the flag check, the DB copy lagging, the event loop lagging, the
 `notify` queue backlog, timeout checks failing and game records failing (`RegenceDbCopyLagging`,
@@ -1040,6 +1040,12 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
   243 ms; a connection took 37 ms on average to get (p99 up to 1 s) and the pool opened 197 connections in a minute with
   21 in use at once. Redis itself answers in microseconds: every round trip waited for the event loop busy with the
   burst. Hence the cleanup as one Lua script, the finish's Redis reads in one pipeline and the pool at 15 + 15.
+- Run 8, after 0.20.8: the Redis cleanup 21 ms (was 275), `resign` 0.81 s (was 1.26), the pool opened 81 connections
+  (about 30 of them the warm-up after the deploy), but moves within 50 ms only 79.4 %: the slow moves fall into two
+  windows, the first 10 s (200 games starting) and seconds 40-50 (200 games ending), when both API processes' event
+  loops are busy and the other games' moves wait; between them a move takes 9-11 ms. Hence a third API process
+  (`WEB_CONCURRENCY` 3, each pool 12 + 8: the container keeps its 60 connections). The server's `.env` sets
+  `WEB_CONCURRENCY` itself: raise it to 3 there before the update that ships this.
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.
