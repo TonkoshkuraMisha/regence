@@ -389,7 +389,7 @@ class HouseBotRunner:
             select(ArenaGame.arena_id, func.count()).where(
                 ArenaGame.arena_id.in_(arena_ids), ArenaGame.white_id.in_(bot_ids), ArenaGame.black_id.in_(bot_ids))
             .group_by(ArenaGame.arena_id))
-        return {int(arena_id): int(count) for arena_id, count in rows.tuples().all()}
+        return {int(arena_id): int(count) for arena_id, count in rows.all()}
 
     async def _bot_games_here(self, db: AsyncSession, arena_id: int, live: list[tuple[int, int]]) -> int:
         """How many of these live bot-vs-bot games belong to this arena."""
@@ -405,7 +405,7 @@ class HouseBotRunner:
             return []
         rows = await db.execute(select(ActiveGamePlayer.user_id, ActiveGamePlayer.game_id).where(
             ActiveGamePlayer.user_id.in_(ids)))
-        return [(int(user_id), int(game_id)) for user_id, game_id in rows.tuples().all()]
+        return [(int(user_id), int(game_id)) for user_id, game_id in rows.all()]
 
     async def _arena_step(self, db: AsyncSession, row: Arena, clock: float) -> None:
         """Seat the conference's bots, give a long-waiting person a bot, or start a bot-vs-bot game."""
@@ -465,7 +465,7 @@ class HouseBotRunner:
         rows = (await db.execute(
             select(ArenaGame.white_id, ArenaGame.black_id)
             .where(ArenaGame.arena_id == arena_id, (ArenaGame.white_id == person) | (ArenaGame.black_id == person))
-            .order_by(ArenaGame.id.desc()))).tuples().all()
+            .order_by(ArenaGame.id.desc()))).all()
         opponents = [black if white == person else white for white, black in rows]
         played = Counter(self.bots[uid].username for uid in opponents if uid in self.bots)
         last = self.bots[opponents[0]].username if opponents and opponents[0] in self.bots else None

@@ -28,7 +28,7 @@ async def test_one_broken_game_does_not_stop_the_expiry_of_the_others(db_session
     broken = await _overdue(db_session, test_user_1, test_user_2, "e2e4 zz99", hours_late=5)   # oldest, unreadable
     fine = await _overdue(db_session, test_user_1, test_user_2, "e2e4", hours_late=1)
     assert await correspondence.expire_overdue(db_session) == 1
-    statuses = dict((await db_session.execute(select(CorrespondenceGame.id, CorrespondenceGame.status))).tuples().all())
+    statuses = dict((await db_session.execute(select(CorrespondenceGame.id, CorrespondenceGame.status))).all())
     assert statuses == {broken.id: "active", fine.id: "finished"}
     # Only the finished game told its players: nothing recorded for the rolled-back one.
     kinds = (await db_session.execute(select(Notification.payload))).scalars().all()

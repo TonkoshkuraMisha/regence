@@ -117,7 +117,7 @@ async def _pair_games(db: AsyncSession, first_id: int, second_id: int, since: da
     )).all()
     plies = dict((await db.execute(
         select(Move.game_id, func.count()).where(Move.game_id.in_([row.id for row in rows])).group_by(Move.game_id)
-    )).tuples().all())
+    )).all())
     return [PairGame(white_id=row.white_player_id, black_id=row.black_player_id, winner_id=row.winner_id,
                      white_delta=row.white_rating_delta, black_delta=row.black_rating_delta, plies=plies.get(row.id, 0))
             for row in rows]

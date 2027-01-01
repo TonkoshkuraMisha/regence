@@ -365,7 +365,7 @@ async def has_entry(db: AsyncSession, arena: Arena, user_id: int) -> bool:
 async def _family_counts(db: AsyncSession, family_ids: list[int]) -> dict[int, int]:
     """The number of participants of each division of an arena family."""
     return dict((await db.execute(select(ArenaPlayer.arena_id, func.count()).where(
-        ArenaPlayer.arena_id.in_(family_ids)).group_by(ArenaPlayer.arena_id))).tuples().all())
+        ArenaPlayer.arena_id.in_(family_ids)).group_by(ArenaPlayer.arena_id))).all())
 
 
 async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = False,
@@ -1267,7 +1267,7 @@ async def _pairs_to_avoid(db: AsyncSession, event: Event, players: list[ArenaPla
     """The seats a custom Swiss's round keeps apart: the organiser's forbidden pairs and the blocks inside the field."""
     user_of_entry = {p.id: p.user_id for p in players}
     forbidden = (await db.execute(select(EventForbiddenPair.first_entry, EventForbiddenPair.second_entry)
-                                  .where(EventForbiddenPair.event_id == event.id))).tuples().all()
+                                  .where(EventForbiddenPair.event_id == event.id))).all()
     pairs = [(user_of_entry[a], user_of_entry[b]) for a, b in forbidden if a in user_of_entry and b in user_of_entry]
     pairs += await contact_rules.blocked_pairs(db, seat_of)
     return event_rules.seats_to_avoid(pairs, seat_of)
@@ -1717,7 +1717,7 @@ async def versus(db: AsyncSession, arena_id: int, user_id: int) -> JsonObject | 
     """
     rows = (await db.execute(select(ArenaGame.white_id, ArenaGame.black_id, ArenaGame.result).where(
         ArenaGame.arena_id == arena_id, or_(ArenaGame.white_id == user_id, ArenaGame.black_id == user_id),
-    ).order_by(ArenaGame.id))).tuples().all()
+    ).order_by(ArenaGame.id))).all()
     if not rows:
         return None
     white, black, _ = rows[-1]
@@ -1731,9 +1731,9 @@ async def counts(db: AsyncSession, arena_ids: list[int]) -> tuple[dict[int, int]
     if not arena_ids:
         return {}, {}
     players = dict((await db.execute(select(ArenaPlayer.arena_id, func.count()).where(
-        ArenaPlayer.arena_id.in_(arena_ids)).group_by(ArenaPlayer.arena_id))).tuples().all())
+        ArenaPlayer.arena_id.in_(arena_ids)).group_by(ArenaPlayer.arena_id))).all())
     unfinished = dict((await db.execute(select(ArenaGame.arena_id, func.count()).where(
-        ArenaGame.arena_id.in_(arena_ids), ArenaGame.result.is_(None)).group_by(ArenaGame.arena_id))).tuples().all())
+        ArenaGame.arena_id.in_(arena_ids), ArenaGame.result.is_(None)).group_by(ArenaGame.arena_id))).all())
     return players, unfinished
 
 

@@ -223,7 +223,7 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
 async def _challenge_views(db: AsyncSession, challenges: Sequence[CorrespondenceChallenge]) -> list[JsonObject]:
     """The challenges for the page; the names of all their players in one query (it used to be two per row)."""
     ids = {c.from_id for c in challenges} | {c.to_id for c in challenges if c.to_id}
-    names = dict((await db.execute(select(User.id, User.username).where(User.id.in_(ids)))).tuples().all()) if ids else {}
+    names = dict((await db.execute(select(User.id, User.username).where(User.id.in_(ids)))).all()) if ids else {}
     return [{"id": c.id, "from": names.get(c.from_id), "to": names.get(c.to_id) if c.to_id else None,
              "days": c.days_per_move, "color": c.color,
              "created_at": c.created_at.isoformat() if c.created_at else None} for c in challenges]

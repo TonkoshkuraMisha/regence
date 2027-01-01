@@ -136,7 +136,7 @@ def swiss_soon(now: datetime) -> Arena:
 
 
 async def _seats(db_session) -> dict[int, int]:
-    return dict((await db_session.execute(select(ArenaPlayer.user_id, ArenaPlayer.arena_id))).tuples().all())
+    return dict((await db_session.execute(select(ArenaPlayer.user_id, ArenaPlayer.arena_id))).all())
 
 
 async def test_a_full_swiss_never_opens_a_division_of_one(client, db_session, token_user_1, test_user_1, monkeypatch):
