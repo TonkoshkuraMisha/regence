@@ -112,6 +112,10 @@ class Settings(BaseSettings):
     REDIS_SOCKET_TIMEOUT_S: float = 1.0
     # Command retries without a pause; the worst wait on failure is (1 + REDIS_RETRIES) timeouts.
     REDIS_RETRIES: int = 1
+    # Connections one process's client may open (src/db/redis.py). Every command in flight holds one, and redis-py 8
+    # caps its pool at 100 by default and then refuses the command (MaxConnectionsError): the load test of 01.01.2027
+    # (200 simultaneous games through two API processes) failed a player's move that way. Redis itself accepts 10000.
+    REDIS_MAX_CONNECTIONS: int = 500
 
     # Login tokens (JWT, src/core/security.py): the signing key and algorithm.
     SECRET_KEY: str
