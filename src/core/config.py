@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.20.8"
+    VERSION: str = "0.20.9"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -89,12 +89,14 @@ class Settings(BaseSettings):
 
     # The database connection pool - per API process (src/db/session.py): permanent connections, how many can be
     # opened beyond them under load, and how many seconds a request waits for a free connection before getting an error.
-    # 15 + 15 (task 40.7, load run 7 of 01.01.2027; was 10 + 20): a connection beyond the permanent ones is closed when
-    # it comes back, so a burst of game starts and finishes opened 197 connections in a minute, each on the event loop,
-    # while 21 were in use at once in both processes together (processes split sockets unevenly, so one may still
-    # overflow a little). The ceiling stays 30 per process; two APIs of an update keep 2 x 2 x 15 permanent connections
-    # beside the workers' within max_connections - 102 of 120, a margin of 18 during the overlap (tests/test_db_budget.py).
-    DB_POOL_SIZE: int = 15
+    # 10 + 15 with three API processes (task 40.7, load run 8 of 01.01.2027; was 15 + 15 with two, 10 + 20 before): a
+    # connection beyond the permanent ones is closed when it comes back, so run 7's burst of game starts and finishes
+    # opened 197 connections in a minute, each on the event loop; run 8 at 15 + 15 opened 81. At a scrape both
+    # processes together had 21 in use (run 7) and 19 (run 8), so 3 x 10 permanent ones hold a burst as 2 x 15 did. The
+    # ceiling per process is 25: processes split sockets unevenly, and one reached 28 of its 30 under py-spy (run 6). Two
+    # APIs of an update keep 2 x 3 x 10 permanent connections beside the workers' - 102 of max_connections 120, a margin
+    # of 18 during the overlap as before - and one API at its full pools needs 117 (tests/test_db_budget.py).
+    DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 15
     DB_POOL_TIMEOUT_S: float = 30.0
     # Session limits PostgreSQL enforces on every connection (task 43.6, src/db/session.server_settings), milliseconds,
