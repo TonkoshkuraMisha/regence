@@ -100,6 +100,17 @@ DB_SYNC_PENDING = Gauge(
 DB_SYNC_FAILURES = Counter(
     "regence_db_sync_failures_total", "Failed copies of a game's state to the database right after a move",
 )
+# Task 40.7 (load test of 01.01.2027): the copy after a move is written behind the move (game_state.queue_db_copy). The
+# histogram is the time from queuing a copy to its write - the wait for a database connection included, so the next
+# load test shows whether copies queue up; the counter - copies skipped because a newer one of the same game replaced
+# them while they waited (the newer one carries everything they held).
+DB_COPY_SECONDS = Histogram(
+    "regence_db_copy_seconds", "Time from queuing a game's database copy after a move to its write",
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
+)
+DB_COPIES_SUPERSEDED = Counter(
+    "regence_db_copies_superseded_total", "Database copies after a move skipped for a newer copy of the same game",
+)
 # The engine budget (task 23.3): "CPU per active player per day" =
 #   increase(regence_engine_seconds_total[1d]) / regence_active_players_today (at the end of a UTC day).
 # Engine time is counted by the pool itself (src/services/engine_pool.py), players per day - by a HyperLogLog in Redis.
