@@ -192,6 +192,20 @@ def test_the_kernel_takes_the_jobs_then_the_engine_workers_never_the_site_first(
     assert SERVICES["db"]["oom_score_adj"] < SERVICES["api"]["oom_score_adj"] < 0
 
 
+def test_the_engine_workers_wait_behind_the_api_for_cpu():
+    """
+    Task 40.7 (load run 11): the analysis of 200 games ending at once took a full core in the same seconds as the API's
+    burst on a 4-core host. The engine workers weigh less than the API (Docker's default 1024) and more than the
+    one-off jobs, so a short host serves moves first, analyses next, hand-run loads last.
+    """
+    def shares(name: str) -> int:
+        return int(str(SERVICES[name].get("cpu_shares", 1024)).split(":-")[-1].rstrip("}"))
+
+    for name in ("worker", "worker-simulation"):
+        assert shares("puzzles") < shares(name) < shares("api"), name
+    assert shares("api") == 1024 and shares("web") == 1024 and shares("worker-notify") == 1024
+
+
 def test_the_example_settings_keep_the_compose_defaults():
     """A server .env is made from .env.example (scripts/deploy/make_env.py): a cap written there overrides the compose
     default, so the two must agree, or a new server would run with other caps than the test above proves."""

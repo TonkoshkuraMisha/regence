@@ -1060,6 +1060,11 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
   writes took 22 % (PostgreSQL about 9, Redis about 6, WebSocket about 2) and Sentry 6-10 %. Sentry's Redis and SQL
   integrations cost about 65 us of CPU per command whatever the sample rate. Hence, with a zero rate, no tracing and no
   such integrations, and the move copies written in one statement for every game each 100 ms.
+- Run 11, after 0.20.10: moves within 50 ms 92.0 % (was 79.2), event-loop wake-ups within 20 ms 96.6 % (was 85.8), a
+  move 16.9 ms on average (was 51.7), `resign` 0.33 s (was 0.73), `accept_invite` 0.38 s (was 0.64), no errors. In the
+  steady seconds the API took 1-1.2 cores (was 1.5-1.75) and PostgreSQL 6-12 % (was 20-30 %). The slow moves are left in
+  the start window (p95 137 ms) and the finish window (p95 291 ms), where the analysis worker's full core met the API's
+  burst. Hence the engine workers' lower CPU weight (`ENGINE_CPU_SHARES`).
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.

@@ -302,6 +302,11 @@ services:
     # Stockfish takes all available cores; without a limit, game analysis takes CPU from the API, and on
     # mass game completion the move-latency p95 grew from ~70 to ~230 ms (scripts/loadtest).
     cpus: ${WORKER_CPUS:-1.0}
+    # A lower CPU weight than the API's (Docker's default 1024, task 40.7): the cap bounds the engine, the weight decides
+    # who waits when the host is short. Load run 11 of 01.01.2027: 200 games ending at once queue 200 analyses, and the
+    # worker's full core met the API's burst in the same seconds on a 4-core host. An analysis may finish a few seconds
+    # later; a player's move may not.
+    cpu_shares: ${ENGINE_CPU_SHARES:-256}
     mem_limit: ${WORKER_MEM_LIMIT:-1536m}
     oom_score_adj: 300     # picked before the services the site stands on (task 39.204)
     depends_on:
@@ -321,6 +326,7 @@ services:
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${SIMULATION_CPUS:-0.5}
+    cpu_shares: ${ENGINE_CPU_SHARES:-256}   # behind the API when the host is short, as the analysis worker (task 40.7)
     mem_limit: ${SIMULATION_MEM_LIMIT:-1g}
     oom_score_adj: 300     # picked before the services the site stands on (task 39.204)
     depends_on:
