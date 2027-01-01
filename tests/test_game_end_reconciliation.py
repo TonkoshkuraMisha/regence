@@ -320,11 +320,11 @@ async def test_move_telemetry_survives_until_result_is_committed(real_redis, ses
     game, _, _ = await _make_game(db_session)
     await add_move_row(game.id, {"notation": "e2e4"})
 
-    assert await state_manager.read_all_moves(game.id) == [{"notation": "e2e4"}]
-    assert await state_manager.read_all_moves(game.id) == [{"notation": "e2e4"}]
+    assert (await state_manager.read_finished_game(game.id))[1] == [{"notation": "e2e4"}]
+    assert (await state_manager.read_finished_game(game.id))[1] == [{"notation": "e2e4"}]
 
     await state_manager.clear_game_state(game.id)
-    assert await state_manager.read_all_moves(game.id) == []
+    assert (await state_manager.read_finished_game(game.id))[1] == []
 
 
 async def test_a_reconciled_arena_no_show_scores_the_winner_and_counts_the_no_show(real_redis, session_factory,

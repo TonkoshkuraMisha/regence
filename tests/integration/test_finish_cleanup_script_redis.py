@@ -11,6 +11,7 @@ import os
 
 import pytest
 
+from src.services import game_state
 from src.services.game_state import GAME_DEADLINES_KEY, PENDING_FINISH_KEY, state_manager
 
 pytestmark = pytest.mark.skipif(not (os.getenv("TEST_DATABASE_URL") and os.getenv("TEST_REDIS_URL")),
@@ -62,3 +63,29 @@ async def test_the_script_runs_again_after_redis_forgets_it(real_redis):
     await state_manager.clear_game_state(GAME)
 
     assert await real_redis.exists(f"game:{GAME}:state") == 0
+
+
+async def _commands(redis) -> dict[str, int]:
+    """The number of calls of each command so far (INFO commandstats)."""
+    stats = await redis.info("commandstats")
+    return {name.removeprefix("cmdstat_"): int(value["calls"]) for name, value in stats.items()}
+
+
+def _added(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
+    return {name: calls - before.get(name, 0) for name, calls in after.items() if calls != before.get(name, 0)}
+
+
+async def test_the_cleanup_is_one_command_and_the_finish_read_one_pair(real_redis):
+    # The speed-up itself (task 40.7, review of #1948): under a burst each round trip waits for the busy event loop, so
+    # a cleanup that grew back to a read and per-player WATCH/MULTI would be 275 ms again with every other test green.
+    await _seed(real_redis)
+    await real_redis.script_load(game_state.CLEAR_FINISHED_GAME_LUA)   # loaded, as after the first finish
+    before = await _commands(real_redis)
+    await state_manager.read_finished_game(GAME)
+    read = await _commands(real_redis)
+    await state_manager.clear_game_state(GAME)
+    after = await _commands(real_redis)
+    assert _added(before, read) == {"hgetall": 1, "lrange": 1, "info": 1}
+    # The script's own HMGET/GET/DEL/SREM/ZREM run inside EVALSHA and are counted too; no WATCH, MULTI or EXEC.
+    cleanup = _added(read, after)
+    assert cleanup.get("evalsha") == 1 and not {"watch", "multi", "exec", "hgetall"} & cleanup.keys(), cleanup

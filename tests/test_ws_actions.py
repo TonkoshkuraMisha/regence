@@ -787,14 +787,14 @@ async def test_a_move_writes_its_telemetry_row_in_its_own_transaction(duo):
     white, _, _ = duo
     await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "t1",
                         "time_taken_ms": 0, "window_blurred": True, "is_premove": True}])
-    rows = await state_manager.read_all_moves(GID)
+    rows = (await state_manager.read_finished_game(GID))[1]
     assert len(rows) == 1
     row = rows[0]
     assert (row["player_id"], row["notation"], row["window_blurred_before_move"]) == (white.id, "e2e4", True)
     assert row["network_lag_ms"] == row["time_taken_ms"] >= 0 and row["clock_after_ms"] > 0
     # A repeat of the same command is applied once - and gets no second row.
     await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "t1"}])
-    assert len(await state_manager.read_all_moves(GID)) == 1
+    assert len((await state_manager.read_finished_game(GID))[1]) == 1
 
 
 async def test_the_game_ending_move_queues_no_copy_and_the_finish_writes_the_final_state(duo, monkeypatch, db_session):
@@ -925,7 +925,7 @@ async def test_the_opponent_gets_the_move_before_the_database_copy_is_written(du
     monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", record_sync)
     await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "order-1"}])
     assert order == ["opponent_notified", "database_copy"]
-    assert len(await state_manager.read_all_moves(GID)) == 1  # the telemetry is still recorded
+    assert len((await state_manager.read_finished_game(GID))[1]) == 1  # the telemetry is still recorded
 
 
 async def test_the_database_copy_runs_behind_the_move_and_the_socket_goes_on(duo, monkeypatch):
@@ -1105,7 +1105,7 @@ async def test_free_chat_text_skips_a_spectator_in_kid_mode(duo, db_session, mon
 async def test_a_move_records_the_movers_remaining_clock_for_the_pgn(duo):
     white, _black, _watcher = duo
     await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "clk-1"}])
-    (telemetry,) = await state_manager.read_all_moves(GID)
+    (telemetry,) = (await state_manager.read_finished_game(GID))[1]
     # 3 minutes, no increment: White's clock after the move is what the server left on it (task 35.19).
     assert 170_000 < telemetry["clock_after_ms"] <= 180_000
 

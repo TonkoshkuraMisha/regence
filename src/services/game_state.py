@@ -1217,18 +1217,12 @@ class GameStateManager:
             return
         await delete_if_equal(self.redis, f"user:{user_id}:current_game", str(game_id))
 
-    async def read_all_moves(self, game_id: int) -> list[JsonObject]:
-        """
-        Game move telemetry. Does not delete it: deletion happens after the result is committed to the DB
-        (clear_game_state), otherwise on a commit failure the retry would be left without moves.
-        """
-        moves_raw = await self.redis.lrange(f"game:{game_id}:moves", 0, -1)
-        return [json.loads(m) for m in moves_raw]
-
     async def read_finished_game(self, game_id: int) -> tuple[dict[str, str], list[JsonObject]]:
         """
         The state hash and the move telemetry of a game whose end is claimed, in one round trip (task 40.7: a pipeline
-        without a transaction - both are final once the end is claimed, nothing writes them meanwhile).
+        without a transaction - both are final once the end is claimed, nothing writes them meanwhile). The telemetry
+        is not deleted here: it goes after the result is committed (clear_game_state), otherwise a failed commit would
+        leave the retry without moves.
         """
         pipe = self.redis.pipeline(transaction=False)
         pipe.hgetall(self._get_key(game_id))
@@ -2280,7 +2274,7 @@ class GameStateManager:
         # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
         # would take the already-recorded branch and the follow-up (anti-cheat, analysis) would never run. A leftover
         # state stays in the pending registry; the reconciliation clears it through that branch. The registry entry goes
-        # with the state, in one transaction (clear_game_state; review of #1008): never before a failed clear.
+        # with the state, in one script (clear_game_state; review of #1008): never before a failed clear.
         try:
             await self.clear_game_state(game_id)
         except Exception:
