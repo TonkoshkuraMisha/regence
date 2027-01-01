@@ -177,9 +177,14 @@ async def test_a_swiss_counts_ahead_until_its_last_round_not_its_estimate(db_ses
     assert await events._upcoming(db_session, test_user_1.id, now + timedelta(hours=2)) == 0
 
 
+# A fixed moment in the middle of a month: the arenas below start two hours before it, and at the real "now" they fell
+# into the previous month's league season during the first two hours of every month (failed on 01.01.2027, 00:26 UTC).
+MID_MONTH = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+
+
 async def _finished_arena(db_session, user, *, custom: bool, parent: Arena | None = None) -> Arena:
     from src.models.arena import ArenaPlayer
-    now = datetime.now(UTC)
+    now = MID_MONTH
     row = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(hours=2),
                 ends_at=now - timedelta(hours=1), parent_id=parent.id if parent else None,
                 division=2 if parent else 1)
@@ -195,11 +200,11 @@ async def _finished_arena(db_session, user, *, custom: bool, parent: Arena | Non
 async def test_a_custom_tournament_gives_no_site_trophies_and_no_league_points(db_session, test_user_1):
     from src.services import arena_awards, arena_league
     await _finished_arena(db_session, test_user_1, custom=True)
-    assert await arena_awards.award_finished(db_session) == 0
-    assert (await arena_league.league(db_session, "blitz", user_id=test_user_1.id))["me"] is None
+    assert await arena_awards.award_finished(db_session, now=MID_MONTH) == 0
+    assert (await arena_league.league(db_session, "blitz", user_id=test_user_1.id, now=MID_MONTH))["me"] is None
     await _finished_arena(db_session, test_user_1, custom=False)
-    assert await arena_awards.award_finished(db_session) == 1
-    assert (await arena_league.league(db_session, "blitz", user_id=test_user_1.id))["me"] is not None
+    assert await arena_awards.award_finished(db_session, now=MID_MONTH) == 1
+    assert (await arena_league.league(db_session, "blitz", user_id=test_user_1.id, now=MID_MONTH))["me"] is not None
 
 
 async def test_a_division_of_a_custom_tournament_is_not_a_site_arena(db_session, test_user_1):
