@@ -247,7 +247,11 @@ services:
       POSTGRES_PORT: "5432"
       REDIS_HOST: redis
       REDIS_PORT: "6379"
-      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      # Three processes since task 40.7 (load run 8 of 01.01.2027): with two, a burst of 200 games starting or ending at
+      # once kept both event loops busy and the other games' moves waited behind it. Each process's database pool is
+      # smaller (src/core/config.py DB_POOL_SIZE, tests/test_db_budget.py) and ties to this default: a server .env that
+      # sets WEB_CONCURRENCY leaves it to be changed by hand with every release that changes it (DEPLOY.md, section 3).
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
       FORWARDED_ALLOW_IPS: "*"
       # Prometheus metrics are summed over all uvicorn processes through files in this directory.
       # tmpfs is cleared on every container start - values of dead processes do not accumulate.
