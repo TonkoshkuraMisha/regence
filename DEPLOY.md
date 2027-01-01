@@ -984,10 +984,11 @@ Results of 2027-01-01 on the production server (4 vCPU, 8 GB; two API processes,
 `WORKER_CPUS=1.0`, 14 arenas of house bots playing; the owner allowed this one run on the live server - ask again
 every time). The client ran in its own container on the Docker network with `--cpus 1`; 200 games × 40 plies:
 
-| Run                         | client p50 | p95    | p99    | moves ≤ 50 ms (server) | loop wake-ups ≤ 20 ms | errors                          |
-|-----------------------------|------------|--------|--------|------------------------|-----------------------|---------------------------------|
-| 1                           | 10 ms      | 238 ms | 418 ms | 76.7 %                 | 87.6 %                | 7 WebSocket 403                 |
-| 2 (py-spy on both processes) | 57 ms     | 469 ms | 620 ms | 35.6 %                 | 64.6 %                | 14 WebSocket 403, 1 move failed |
+| Run                           | client p50 | p95    | p99    | moves ≤ 50 ms (server) | loop wake-ups ≤ 20 ms | errors                          |
+|-------------------------------|------------|--------|--------|------------------------|-----------------------|---------------------------------|
+| 1                             | 10 ms      | 238 ms | 418 ms | 76.7 %                 | 87.6 %                | 7 WebSocket 403                 |
+| 2 (py-spy on both processes)  | 57 ms      | 469 ms | 620 ms | 35.6 %                 | 64.6 %                | 14 WebSocket 403, 1 move failed |
+| 3 (0.20.4, Redis pool 500)    | 14 ms      | 315 ms | 446 ms | 69.8 %                 | 90.1 %                | 4 WebSocket 403                 |
 
 G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Where the rest goes:
 - Spikes at the start and at the end: `accept_invite` p50 576 ms, `resign` (the finish) p50 1 s and up to 3 s, while
@@ -998,6 +999,12 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
 - The failed move: the Redis client's pool was exhausted (`MaxConnectionsError`). redis-py 8 caps a pool at 100; the
   cap is now `REDIS_MAX_CONNECTIONS` (500).
 - The load-test cleanup failed on `rating_history` (the games are rated); `seed_users --cleanup` now clears it first.
+- Run 3, after 0.20.4 (the Redis pool cap, the open-file limit of 65536): no move failed, no `MaxConnectionsError` and no
+  ERROR line in the API log; the spikes at the start (0-10 s: p95 269 ms) and at the finish (40-50 s: p95 466 ms)
+  remain, between them p95 37-46 ms.
+- The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
+  sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
+  one host loses a few sockets to it.
 
 **Launch gate G-8 (task 40.7)** is measured on the server itself, not by the client: at least 99% of moves processed
 within 50 ms and 99% of event-loop wake-ups within 20 ms, from the API's own histograms. Take a snapshot before the

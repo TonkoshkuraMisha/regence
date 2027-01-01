@@ -71,7 +71,10 @@ class _FailingDbSession(_NoDbSession):
         return None
 
 
-async def test_a_failed_copy_after_a_move_over_websocket_is_queued_and_the_move_still_reaches_players(real_redis):
+async def test_a_failed_copy_after_a_move_over_websocket_is_queued_and_the_move_still_reaches_players(
+        real_redis, monkeypatch):
+    # The copy is written behind the move in its own session (game_state.queue_db_copy, task 40.7): that one fails.
+    monkeypatch.setattr("src.services.game_state.AsyncSessionLocal", _FailingDbSession)
     await state_manager.initialize_game(game_id=91, white_id=911, black_id=912, base_time_ms=60000, increment_ms=0)
     user = User(id=911, username="u911", bullet_rating=1500, blitz_rating=1500, rapid_rating=1500, classical_rating=1500)
     socket = QueueSocket()

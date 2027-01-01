@@ -797,6 +797,32 @@ async def test_a_move_writes_its_telemetry_row_in_its_own_transaction(duo):
     assert len(await state_manager.read_all_moves(GID)) == 1
 
 
+async def test_the_game_ending_move_queues_no_copy_and_the_finish_writes_the_final_state(duo, monkeypatch, db_session):
+    """
+    Review of #1910: a copy of the mating move would hold a second pool connection while the finish held the row. The
+    finish writes the whole final state from Redis instead - the side to move and the last move's time included.
+    """
+    from src.models.game import Game, GameStatus
+
+    white, black, _ = duo
+    fen = "6k1/5ppp/8/8/8/8/8/R6K w - - 0 1"
+    db_session.add(Game(id=7005, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                        base_time_ms=180000, increment_ms=0, board_fen=fen, initial_fen=fen, turn="w"))
+    await db_session.commit()
+    await state_manager.initialize_game(7005, white.id, black.id, 180000, 0, start_fen=fen)
+    copies: list[int] = []
+
+    async def record_copy(db, game_id, res):
+        copies.append(game_id)
+
+    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", record_copy)
+    await _run(white, [{"action": "make_move", "game_id": 7005, "move": "a1a8"}])
+    assert copies == []
+    db_session.expire_all()
+    row = await db_session.get(Game, 7005)
+    assert row.status == GameStatus.COMPLETED and row.turn == "b" and row.last_move_at and row.state_version == 1
+
+
 async def test_the_mate_and_game_over_go_out_before_the_follow_up_work(duo, monkeypatch, db_session):
     """
     Task 39.11: the anti-cheat, the next Swiss round and the analysis wait until the players got the last move and
@@ -900,6 +926,90 @@ async def test_the_opponent_gets_the_move_before_the_database_copy_is_written(du
     await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "order-1"}])
     assert order == ["opponent_notified", "database_copy"]
     assert len(await state_manager.read_all_moves(GID)) == 1  # the telemetry is still recorded
+
+
+async def test_the_database_copy_runs_behind_the_move_and_the_socket_goes_on(duo, monkeypatch):
+    """
+    Task 40.7 (load test of 01.01.2027): the games-table copy held the player's socket loop while it waited for a
+    database connection, and the pool was at its ceiling while games finished. The move action now ends once the move
+    is out; the copy is written behind it and lands when its connection comes.
+    """
+    white, black, _watcher = duo
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    release = asyncio.Event()
+    copied: list[int] = []
+
+    async def slow_copy(db, game_id, res):
+        await release.wait()
+        copied.append(int(res["state_version"]))
+
+    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", slow_copy)
+    socket = await asyncio.wait_for(
+        _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "behind-1"}]), timeout=5)
+    assert len(socket.events("move_made")) == 1 and copied == []   # the action ended with the copy still waiting
+    assert GID in state_manager._db_copy_running
+    release.set()
+    await state_manager.settle_followups()
+    assert copied == [1] and GID not in state_manager._db_copy_running
+
+
+async def test_copies_replaced_while_they_waited_are_skipped(monkeypatch):
+    """One copy task per game writes the newest queued state; an older version arriving late never replaces a newer one."""
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    first_started, release = asyncio.Event(), asyncio.Event()
+    written: list[int] = []
+
+    async def copy(db, game_id, res):
+        first_started.set()
+        await release.wait()
+        written.append(int(res["state_version"]))
+
+    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", copy)
+    await state_manager.queue_db_copy(GID, {"state_version": 1})
+    await asyncio.wait_for(first_started.wait(), timeout=5)      # version 1 is being written
+    for version in (2, 4, 3):                                    # 3 arrives after 4 (two sockets)
+        await state_manager.queue_db_copy(GID, {"state_version": version})
+    release.set()
+    await state_manager.settle_followups()
+    assert written == [1, 4]
+    assert GID not in state_manager._db_copy_running and GID not in state_manager._db_copy_latest
+
+
+async def test_a_copy_cancelled_at_shutdown_queues_the_game_for_the_catch_up(monkeypatch):
+    """
+    A shutdown whose settle ran out of time cancels the copies still waiting for a connection (src/main.py): the game
+    goes to the catch-up, which copies the state from Redis - the copy in flight and the one queued behind it are kept.
+    """
+    from src.services.game_state import DB_SYNC_PENDING_KEY
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+    started = asyncio.Event()
+
+    async def stuck(db, game_id, res):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", stuck)
+    await state_manager.queue_db_copy(GID, {"state_version": 1})
+    await asyncio.wait_for(started.wait(), timeout=5)
+    await state_manager.queue_db_copy(GID, {"state_version": 2})
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(state_manager.settle_followups(), timeout=0.2)
+    await asyncio.sleep(0)
+    assert await state_manager.redis.zscore(DB_SYNC_PENDING_KEY, str(GID)) is not None
+    assert GID not in state_manager._db_copy_running and GID not in state_manager._db_copy_latest
+
+
+async def test_a_failed_copy_behind_the_move_queues_the_game_for_the_catch_up(duo, monkeypatch):
+    white, _black, _watcher = duo
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("db hiccup")
+
+    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", boom)
+    await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "catch-up-1"}])
+    from src.services.game_state import DB_SYNC_PENDING_KEY
+    assert await state_manager.redis.zscore(DB_SYNC_PENDING_KEY, str(GID)) is not None
+    assert GID not in state_manager._db_copy_running
 
 
 async def test_a_broadcast_releases_the_database_session_first():
