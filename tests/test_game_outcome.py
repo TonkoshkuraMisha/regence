@@ -23,7 +23,7 @@ from src.models.game_outcome import (
 )
 from src.models.user import User
 from src.services.game_engine import GameEngine, restore_board, terminal_outcome
-from src.services.game_state import state_manager
+from src.services.game_state import FINISH_PHASES, state_manager
 
 ALL_RESULTS = ("1-0", "0-1", "1/2-1/2", "*")
 # Knights out and back: four plies that repeat the start position.
@@ -103,9 +103,6 @@ async def test_finish_game_writes_a_legacy_spelling_as_the_registry_code(db_sess
     await state_manager.finish_game(db_session, game.id, "1/2-1/2", termination="agreement")
     await db_session.refresh(game)
     assert (game.result, game.termination) == ("1/2-1/2", "draw_agreement")
-
-
-FINISH_PHASES = ("redis_read", "game_lock", "player_locks", "writes", "commit", "cleanup")
 
 
 def _phase_counts() -> dict[str, float]:

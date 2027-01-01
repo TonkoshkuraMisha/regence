@@ -739,8 +739,8 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_ws_action_seconds{action}`        | processing time; `action="make_move"` — move latency        |
 | `regence_db_pool_checked_out`              | busy DB pool connections (the limit is `DB_POOL_SIZE + DB_MAX_OVERFLOW` per process) |
 | `regence_db_pool_get_seconds`              | time to get a DB connection from the pool: the wait for a free one, opening a new one, the pre-ping (task 40.7) |
-| `regence_db_connections_opened_total`      | DB connections the pool opened; growth under load means overflow connections are opened and closed again |
-| `regence_game_finish_phase_seconds{phase}` | each step of recording a result: `redis_read`, `game_lock`, `player_locks`, `writes`, `commit`, `cleanup` (task 40.7) |
+| `regence_db_connections_opened_total`      | DB connections the pool opened; growth under load means overflow connections opened and closed again (a reconnect after a failed pre-ping counts too) |
+| `regence_game_finish_phase_seconds{phase}` | each step of recording a result (task 40.7): `redis_read`, `game_lock`, `player_locks`, `writes`, `replay` (the PGN in a worker thread, the wait for a thread included), `events`, `commit`, `cleanup` |
 | `regence_http_requests_total`, `regence_http_request_seconds` | HTTP by route template and status    |
 | `regence_games_finished_total{termination}`| finished games                                              |
 | `regence_timeout_check_failures_total`     | failures of the flag and no-show checks (should be about zero) |

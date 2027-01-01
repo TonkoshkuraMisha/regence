@@ -114,19 +114,19 @@ DB_COPIES_SUPERSEDED = Counter(
 # Task 40.7 (load run 6 of 01.01.2027): under load the API's event loop idled 73 % of the time while a game's start and
 # finish took a second - they wait, they do not compute. The histogram is the time a request takes to get a database
 # connection (src/db/session.TimedQueuePool.connect: the wait for a free one, opening a new one beyond DB_POOL_SIZE, the
-# pre-ping); the counter - connections opened, so a load test shows whether overflow connections are opened and closed
-# again under load (instrument_engine, the pool's "connect" event).
+# pre-ping, and the event loop's lag at each await inside); the counter - connections opened (instrument_engine, the
+# pool's "connect" event): under load its growth shows overflow connections opened and closed again, though a reconnect
+# after a failed pre-ping or an invalidation counts too.
 DB_POOL_GET_SECONDS = Histogram(
     "regence_db_pool_get_seconds", "Time to get a database connection from the pool (wait, new connection, pre-ping)",
-    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+    # Up to DB_POOL_TIMEOUT_S (30 s): a wait that ends in the pool's timeout still lands in a bucket of its own.
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0),
 )
 DB_CONNECTIONS_OPENED = Counter(
     "regence_db_connections_opened_total", "Database connections the pool opened",
 )
 # The same task: how long each step of recording a game's result takes (game_state._record_finish), so the next load
-# test names the step a slow finish waits in. Phases from a finite set (FINISH_PHASES in game_state): the Redis reads,
-# the game row's lock (the connection and a lock wait included), the players' locks, the writes, the commit, the Redis
-# cleanup.
+# test names the step a slow finish waits in. Phases from the finite set game_state.FINISH_PHASES, described there.
 GAME_FINISH_PHASE_SECONDS = Histogram(
     "regence_game_finish_phase_seconds", "Time of each step of recording a game's result", ["phase"],
     buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),

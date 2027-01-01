@@ -88,7 +88,8 @@ class TimedQueuePool(AsyncAdaptedQueuePool):
     """
     The API's connection pool, timing every checkout into regence_db_pool_get_seconds (task 40.7): the wait for a free
     connection, opening a new one when none is free, and the pre-ping - everything between asking for a connection and
-    holding one. A load test then shows whether a slow game start or finish waits for the pool. A checkout that fails
+    holding one (the event loop's lag at each await inside counts too, so it is not pure queue wait). A load test then
+    shows whether a slow game start or finish waits for the pool. A checkout that fails
     (pool_timeout, a refused connection) is timed too: that wait was real. SQLAlchemy has no event before a checkout
     waits, so the public Pool.connect is wrapped.
     """
