@@ -3,7 +3,8 @@ The Redis client - shared by the API and services (redis_client).
 
 The address is the REDIS_HOST and REDIS_PORT settings. Timeouts are short, retries are few (REDIS_CONNECT_TIMEOUT_S,
 REDIS_SOCKET_TIMEOUT_S, REDIS_RETRIES): when Redis is unavailable a call must quickly return an error and not hold
-login, moves and WebSocket for fifteen seconds. What exactly is stored in Redis - docs/ARCHITECTURE.md, section 3.
+login, moves and WebSocket for fifteen seconds. The pool is bounded by REDIS_MAX_CONNECTIONS (redis-py 8's default of 100
+refused moves under a load of 200 games). What exactly is stored in Redis - docs/ARCHITECTURE.md, section 3.
 """
 
 from typing import Any
@@ -46,6 +47,7 @@ def _options(retry: Any, overrides: dict[str, Any]) -> dict[str, Any]:
         "socket_connect_timeout": settings.REDIS_CONNECT_TIMEOUT_S,
         "socket_timeout": settings.REDIS_SOCKET_TIMEOUT_S,
         "retry": retry,
+        "max_connections": settings.REDIS_MAX_CONNECTIONS,
         **overrides,
     }
 

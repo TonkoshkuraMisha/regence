@@ -110,6 +110,37 @@ async def test_connection_survives_unexpected_error_in_receive(duo):
     assert socket.events("connected")
 
 
+async def test_a_socket_the_server_closed_ends_quietly_not_as_an_error(duo, caplog):
+    """
+    Load test of 01.01.2027: when the server closes a socket itself (a slow peer, a revoked session), starlette refuses
+    the pending receive_text with a RuntimeError. That was logged as an unexpected error - 22 Sentry events per run.
+    """
+    from starlette.websockets import WebSocketState
+
+    white, _, _ = duo
+    socket = QueueSocket()
+    socket.application_state = WebSocketState.DISCONNECTED
+    socket.incoming.put_nowait(RuntimeError('WebSocket is not connected. Need to call "accept" first.'))
+    with caplog.at_level("INFO", logger="src.api.websockets"):
+        await asyncio.wait_for(
+            matchmaking_endpoint(socket, white, app.dependency_overrides[get_session_factory]()), timeout=5,
+        )
+    records = [r for r in caplog.records if r.name == "src.api.websockets"]
+    assert not [r for r in records if r.levelname == "ERROR"]
+    assert any(r.getMessage() == "ws_disconnected" and getattr(r, "closed_by", None) == "server" for r in records)
+
+
+async def test_a_runtime_error_on_an_open_socket_is_still_an_error(duo, caplog):
+    white, _, _ = duo
+    socket = QueueSocket()
+    socket.incoming.put_nowait(RuntimeError("boom"))
+    with caplog.at_level("INFO", logger="src.api.websockets"):
+        await asyncio.wait_for(
+            matchmaking_endpoint(socket, white, app.dependency_overrides[get_session_factory]()), timeout=5,
+        )
+    assert any(r.levelname == "ERROR" and "unexpected error" in r.getMessage() for r in caplog.records)
+
+
 async def test_unknown_action_gets_a_code_not_an_internal_error(duo):
     """Protocol v2 (35.9): an unknown action is answered with unknown_action instead of silence."""
     white, _, _ = duo

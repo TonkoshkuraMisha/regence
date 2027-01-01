@@ -522,6 +522,42 @@ Once a day the service lists the storage, and files older than `BACKUP_OFFSITE_K
 rule - the copy would grow forever) are an `ERROR` line and an alert (task 45.20). A storage account, the key and the
 lifecycle rule are on the owner.
 
+**Google Drive (production since 31.12.2026, owner decision):** the copy goes to the folder `REGENCE_DUMPS` at the root of
+the owner's Drive, encrypted on the server before it leaves (an rclone `crypt` remote over a `drive` remote; file names
+stay readable with a `.bin` ending, contents do not; the crypt password is kept by the owner - without it the copy
+cannot be read). Drive has no lifecycle rules, so `BACKUP_OFFSITE_PRUNE=1` makes the service delete the copy's files older
+than `BACKUP_OFFSITE_KEEP_DAYS` once a day, right before the check (`offsite.sh prune`), and only when the copy holds a
+snapshot and a base backup younger than 2 days. Set `BACKUP_OFFSITE_KEEP_DAYS` above `BACKUP_KEEP_DAYS` + 1 (local
+files live a day past their limit, and a file the copy deletes while the server still keeps it is sent again). The key
+holds the right to delete, the price of this storage. Deleted files go to Drive's trash for 30 days (an undo), so the
+copy takes up to twice its size on the account.
+
+Access is the scope `drive.file`: only the files rclone creates. Google's shared rclone sign-in is rate-limited, so the
+remote uses the owner's own OAuth client (Google Cloud project `regence-backup`, Drive API on, audience External and
+**published** - an app in testing loses its token after 7 days - client type Desktop app). The token is made on a machine
+with a browser, with the scope given explicitly (a plain `rclone authorize drive` asks for the whole Drive):
+
+    rclone config create gdrive drive scope=drive.file client_id=<id> client_secret=<secret> --config ./gdrive.conf
+
+Do not create `REGENCE_DUMPS` by hand: `drive.file` cannot see a folder rclone did not make, and rclone would make a
+second one next to it; the first copy creates it. `.env.offsite` (the token in single quotes, so Compose never reads a
+`$` in it; no comment on a value line):
+
+    RCLONE_CONFIG_GDRIVE_TYPE=drive
+    RCLONE_CONFIG_GDRIVE_SCOPE=drive.file
+    RCLONE_CONFIG_GDRIVE_CLIENT_ID=<id>
+    RCLONE_CONFIG_GDRIVE_CLIENT_SECRET=<secret>
+    RCLONE_CONFIG_GDRIVE_TOKEN='{"access_token":...}'
+    RCLONE_CONFIG_OFFSITE_TYPE=crypt
+    RCLONE_CONFIG_OFFSITE_REMOTE=gdrive:REGENCE_DUMPS
+    RCLONE_CONFIG_OFFSITE_FILENAME_ENCRYPTION=off
+    RCLONE_CONFIG_OFFSITE_DIRECTORY_NAME_ENCRYPTION=false
+    RCLONE_CONFIG_OFFSITE_PASSWORD=<the output of rclone obscure>
+
+and in `.env`: `BACKUP_OFFSITE_PATH=offsite:`, `BACKUP_OFFSITE_PRUNE=1`, `BACKUP_OFFSITE_KEEP_DAYS=16`. To read the copy on
+any device: rclone with the same two remotes (a token from `rclone config create` as above, the same crypt password),
+then `rclone copy offsite: ./backups`.
+
     # a snapshot right now (for example, before an update with migrations)
     docker compose run --rm --no-deps backup once
 
@@ -943,6 +979,25 @@ Results of 2026-11-11 (one host: 2 uvicorn processes, PostgreSQL, Redis, a worke
 
 In steady state p95 is 30–55 ms; the tail comes from the synthetic spike — 200 games start
 and finish almost simultaneously.
+
+Results of 2027-01-01 on the production server (4 vCPU, 8 GB; two API processes, the analysis worker with
+`WORKER_CPUS=1.0`, 14 arenas of house bots playing; the owner allowed this one run on the live server - ask again
+every time). The client ran in its own container on the Docker network with `--cpus 1`; 200 games × 40 plies:
+
+| Run                         | client p50 | p95    | p99    | moves ≤ 50 ms (server) | loop wake-ups ≤ 20 ms | errors                          |
+|-----------------------------|------------|--------|--------|------------------------|-----------------------|---------------------------------|
+| 1                           | 10 ms      | 238 ms | 418 ms | 76.7 %                 | 87.6 %                | 7 WebSocket 403                 |
+| 2 (py-spy on both processes) | 57 ms     | 469 ms | 620 ms | 35.6 %                 | 64.6 %                | 14 WebSocket 403, 1 move failed |
+
+G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Where the rest goes:
+- Spikes at the start and at the end: `accept_invite` p50 576 ms, `resign` (the finish) p50 1 s and up to 3 s, while
+  the database pool reached its ceiling (about 30 connections checked out per process) and the host CPU reached 74 %
+  over a minute.
+- The event loop was busy only 15-20 % of the time (py-spy). So moves wait on the database pool and on a CPU shared
+  with Stockfish and PostgreSQL, not on Python code in the loop.
+- The failed move: the Redis client's pool was exhausted (`MaxConnectionsError`). redis-py 8 caps a pool at 100; the
+  cap is now `REDIS_MAX_CONNECTIONS` (500).
+- The load-test cleanup failed on `rating_history` (the games are rated); `seed_users --cleanup` now clears it first.
 
 **Launch gate G-8 (task 40.7)** is measured on the server itself, not by the client: at least 99% of moves processed
 within 50 ms and 99% of event-loop wake-ups within 20 ms, from the API's own histograms. Take a snapshot before the

@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.20.3"
+    VERSION: str = "0.20.4"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -112,6 +112,13 @@ class Settings(BaseSettings):
     REDIS_SOCKET_TIMEOUT_S: float = 1.0
     # Command retries without a pause; the worst wait on failure is (1 + REDIS_RETRIES) timeouts.
     REDIS_RETRIES: int = 1
+    # Connections one process's client may open (src/db/redis.py). Every command in flight holds one, a WATCH/MULTI
+    # transaction holds one to its end and the ConnectionManager's pubsub holds one for good; redis-py 8 caps a pool at
+    # 100 by default and then refuses the command (MaxConnectionsError): the load test of 01.01.2027 (200 simultaneous
+    # games through two API processes) failed a player's move that way. Idle connections stay open after a spike.
+    # tests/test_redis_budget.py keeps every process's cap under Redis's maxclients and the open-file limit
+    # (docker-compose.prod.yml, x-backend ulimits).
+    REDIS_MAX_CONNECTIONS: int = Field(default=500, gt=0)
 
     # Login tokens (JWT, src/core/security.py): the signing key and algorithm.
     SECRET_KEY: str

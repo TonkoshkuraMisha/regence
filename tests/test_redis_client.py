@@ -19,6 +19,14 @@ def test_client_retries_are_bounded_and_immediate():
     assert retry._backoff.compute(1) == 0
 
 
+def test_both_clients_take_the_connection_cap_from_the_setting():
+    # redis-py 8 caps a pool at 100 and then refuses the command: the load test of 01.01.2027 lost a move to it.
+    assert settings.REDIS_MAX_CONNECTIONS > 100
+    assert redis_module.create_redis_client().connection_pool.max_connections == settings.REDIS_MAX_CONNECTIONS
+    with redis_module.create_sync_redis_client() as client:
+        assert client.connection_pool.max_connections == settings.REDIS_MAX_CONNECTIONS
+
+
 @pytest.mark.serial
 async def test_unreachable_redis_fails_within_a_few_timeouts():
     with socket.socket() as probe:  # guaranteed free port

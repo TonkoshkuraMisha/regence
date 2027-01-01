@@ -444,8 +444,27 @@ jobs:
           $offsite once
           ls offsite-remote/regence_*.dump
           $offsite check
-          sudo touch -d '40 days ago' offsite-remote/regence_*.dump
+          # Next to the fresh copy: an old snapshot, an old base backup and a stranger's file, aged past the rule, and a
+          # fresh base backup (pruning needs one younger than 2 days).
+          dump=$(ls offsite-remote/regence_*.dump | head -n 1)
+          old_dump=offsite-remote/regence_19990101_000000.dump
+          old_base=offsite-remote/base/base_19990101_000000
+          new_base=offsite-remote/base/base_20990101_000000
+          sudo mkdir -p "$old_base" "$new_base"
+          sudo cp "$dump" "$old_dump"; sudo cp "$dump" "$old_base/base.tar.gz"; sudo cp "$dump" "$new_base/base.tar.gz"
+          sudo cp "$dump" offsite-remote/not-a-backup.txt
+          sudo touch -d '40 days ago' "$old_dump" "$old_base/base.tar.gz" offsite-remote/not-a-backup.txt
           if $offsite check; then echo "the retention check missed a file older than the rule"; exit 1; fi
+          # Pruning (a storage without a lifecycle rule, Google Drive): off by default it deletes nothing.
+          $offsite prune
+          test -f "$old_dump"
+          # On: the old backups and their emptied folder go; the fresh files, the stranger's file and the root stay.
+          offsite_prune="docker compose -f docker-compose.prod.yml --profile offsite run --rm --no-deps -e BACKUP_OFFSITE_PATH=/remote -e BACKUP_OFFSITE_PRUNE=1 -v $PWD/offsite-remote:/remote backup-offsite"
+          $offsite_prune prune
+          if [ -e "$old_dump" ] || [ -e "$old_base" ]; then echo "pruning left a backup older than BACKUP_OFFSITE_KEEP_DAYS"; exit 1; fi
+          test -f "$dump" && test -f "$new_base/base.tar.gz" && test -f offsite-remote/not-a-backup.txt
+          sudo rm offsite-remote/not-a-backup.txt
+          $offsite check
 
       # A running arena for the arena E2E scenario (frontend/e2e/social-arena.e2e.ts): the schedule may not put
       # an arena in place for the duration of the run, so we create a one-off one and pass its number to the scenario.
