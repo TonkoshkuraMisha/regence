@@ -56,7 +56,7 @@ from src.services import (
     rating_abuse,
     tournament_simulation,
 )
-from src.services.analysis_service import analysis_service, is_fallback_review
+from src.services.analysis_service import GameGoneError, analysis_service, is_fallback_review
 from src.services.bots import memory as bot_memory
 from src.services.engine_pool import EngineBusyError, EngineFailedError, engine_work, light_analysis
 
@@ -234,6 +234,11 @@ def analyze_game_task(self: "Task[Any, Any]", game_id: int, rereview: bool = Fal
         # missed-index sweep and a manual review still cover it.
         logger.warning("Background analysis of game %s ran over its time limit", game_id)
         return {"game_id": game_id, "status": "timed_out"}
+    except GameGoneError:
+        # Deleted after the review was queued (the load-test cleanup left 460 such errors in Sentry, 01.01.2027):
+        # nothing to review, not a failure.
+        logger.info("Game %s no longer exists: its background review is dropped", game_id)
+        return {"game_id": game_id, "status": "gone"}
     except Exception:
         logger.exception("Background analysis task failed for game %s", game_id)
         return {"game_id": game_id, "status": "error"}
