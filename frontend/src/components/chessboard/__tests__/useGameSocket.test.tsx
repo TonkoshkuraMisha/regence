@@ -687,6 +687,45 @@ describe('useGameSocket: game events', () => {
         expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: expect.anything()}));
     });
 
+    it('a spectator asks for its game again after a reconnect and gets the fresh state (audit 39.253)', async () => {
+        // The server drops a spectator whose last board was gone over 2 s and sends no snapshot of a watched game on
+        // connect: the board froze and the clock ran to zero until a new click.
+        const {opts, result} = mount();
+        await flush();
+        act(() => result.current.handleSpectateGame(12));
+        await emit('spectate_started', {game_id: 12, white_username: 'W', black_username: 'B', fen: START_FEN});
+        socket.send.mockClear();
+        opts.setSpectatingGameId.mockClear();
+        await emit('connected', {});
+        expect(socket.send).toHaveBeenCalledWith('spectate_game', {game_id: 12});
+        await emit('spectate_started', {game_id: 12, state_version: 30, white_username: 'W', black_username: 'B',
+            pgn: '1. e4 e5 2. Nf3', white_time_ms: 41000, black_time_ms: 52000});
+        expect(opts.setSpectatingGameId).toHaveBeenCalledWith(12);
+        expect(opts.stateVersionRef.current).toBe(30);
+        expect(opts.setWhiteTimeMs).toHaveBeenLastCalledWith(41000);
+        // The game ended while the socket was away: the refusal takes it off the board instead of freezing it.
+        await emit('connected', {});
+        opts.setSpectatingGameId.mockClear();
+        await emit('error', SPECTATE_REFUSED(12));
+        expect(opts.setSpectatingGameId).toHaveBeenCalledWith(null);
+    });
+
+    it('a reconnect asks for no watch over a finished watched game or during one\'s own live game (audit 39.253)', async () => {
+        const {opts, result} = mount();
+        await flush();
+        act(() => result.current.handleSpectateGame(12));
+        await emit('spectate_started', {game_id: 12, white_username: 'W', black_username: 'B', fen: START_FEN});
+        opts.gameOverResultRef.current = {result: '1-0', reason: 'checkmate'} as any;   // the spectator saw the result
+        socket.send.mockClear();
+        await emit('connected', {});
+        expect(socket.send).not.toHaveBeenCalledWith('spectate_game', expect.anything());
+        opts.gameOverResultRef.current = null;
+        await emit('match_found', MATCH);                        // the player's own game started
+        socket.send.mockClear();
+        await emit('connected', {});
+        expect(socket.send).not.toHaveBeenCalledWith('spectate_game', expect.anything());
+    });
+
     it('a refused request to watch game B never kicks the spectator of game A (task 51.3)', async () => {
         // The spectator of 12 clicks the finished game 14 in the Live list: the refusal names 14. It used to carry no
         // id, and the client took "no id" for "about my watch" and reset the board.
