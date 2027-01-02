@@ -5,6 +5,7 @@ invitations with non-standard values. Complements test_matchmaking_rules.py.
 """
 
 import asyncio
+import logging
 from unittest.mock import AsyncMock
 
 import pytest
@@ -915,6 +916,25 @@ async def test_a_start_refused_after_a_lap_times_nothing_and_leaves_no_timer(db_
         await matchmaker.start_game_from_invite(inv["code"], b.id, db=db_session)
     assert refused.value.code == "opponent_in_game"
     assert _start_phase_counts() == before
+    assert mm_module._start_phases.get() is None
+
+
+async def test_a_start_whose_phase_metrics_fail_still_returns_its_game(db_session, monkeypatch, caplog):
+    # Audit 39.254: the report runs after the game is created and match_found is sent; a metrics failure (a multiprocess
+    # metrics file that cannot grow) must not reach the player who accepted as a failed start.
+    from src.core.observability import PhaseTimer
+
+    def broken_report(self):
+        raise OSError("metrics file cannot grow")
+
+    monkeypatch.setattr(PhaseTimer, "report", broken_report)
+    a, b = await _users(db_session, 1500, 1500)
+    inv = await matchmaker.create_private_invite(a.id, "a", 1500, 180000, 0, color_pref="white")
+    with caplog.at_level(logging.ERROR, logger=mm_module.logger.name):
+        started = await matchmaker.start_game_from_invite(inv["code"], b.id, db=db_session)
+    assert started["white_id"] == a.id
+    assert await state_manager.get_active_game_id(b.id) == started["game_id"]
+    assert "start-phase metrics failed" in caplog.text
     assert mm_module._start_phases.get() is None
 
 

@@ -314,7 +314,8 @@ def _timed_start[**P, R](start: Callable[P, Awaitable[R]]) -> Callable[P, Awaita
     Times a start's steps (START_PHASES): the outermost timed call owns the timer and reports it when the start
     succeeds; a start that calls another (an invitation starts through start_pvp_game) laps into the same timer. The
     timer is closed when its start ends, so a task begun inside the start (it copies the context) never laps into it
-    later, and a start that task makes times itself.
+    later, and a start that task makes times itself. The report never fails a start that succeeded: the game exists
+    and match_found is sent by then (audit 39.254, as the finish guards its own metrics).
     """
     @functools.wraps(start)
     async def timed(*args: P.args, **kwargs: P.kwargs) -> R:
@@ -325,7 +326,10 @@ def _timed_start[**P, R](start: Callable[P, Awaitable[R]]) -> Callable[P, Awaita
         token = _start_phases.set(timer)
         try:
             result = await start(*args, **kwargs)
-            timer.report()
+            try:
+                timer.report()
+            except Exception:
+                logger.exception("A game started through %s, but its start-phase metrics failed", start.__qualname__)
             return result
         finally:
             timer.close()

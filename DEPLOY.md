@@ -1068,6 +1068,19 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
   burst. Hence the engine workers' lower CPU weight (`ENGINE_CPU_SHARES`) - a hypothesis until run 12 measures it: a
   weight changes nothing unless the host is actually short, and the demand measured was close to the 4 cores, not
   clearly over.
+- Run 12, after 0.20.11: moves within 50 ms 94.2 % (was 92.0), event-loop wake-ups within 20 ms 98.5 % (was 96.6), a
+  move 13.0 ms on average, `resign` 0.14 s (was 0.33), no errors. The finish window's p95 fell to 128 ms (was 291) and
+  every finish phase halved (`events` 36 ms, was 85); the start window's p95 is 98 ms (was 137). The start phases per
+  game: `create` 83 ms, `invite` 70, `notify` 52, `queues` 32, `reserve` 28, `redis_state` 12, `accounts` 8 - with the
+  API on 2-2.4 cores and the host 15 % idle in those seconds.
+- Run 13, same release, py-spy at 25 Hz on the three API processes (the start window and the rest apart): py-spy slowed
+  the API, so its latencies (moves within 50 ms 85.6 %) do not compare with run 12. Nearly all the API's CPU is the main
+  thread's (the event loop; `/proc/<pid>/task/*/stat`), yet `--nonblocking` read only 638 of about 1050 expected
+  event-loop samples in the start window, 238 of them busy: a busy stack changes while it is read and the sample is
+  dropped, so a non-blocking profile shows roughly a third of the loop's work. The visible part has no single hot spot
+  (game start 12 %, moves 6 %, socket connect 5 %, logging about 8 %, JWT key preparation 2.5 %); the `create` step's
+  90 ms is mostly a wait, as writing the game row is 4.6 % of the samples. An accurate profile needs py-spy's default,
+  blocking mode (it pauses the process for each sample).
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.
