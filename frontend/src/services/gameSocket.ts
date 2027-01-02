@@ -363,10 +363,7 @@ class GameWebSocketService {
         this.currentUser = user;
         this.currentToken = token;
 
-        if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
-            return;
-        }
-        if (this.connecting) return;
+        if (this.isOpenOrOpening()) return;
 
         if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
@@ -648,7 +645,17 @@ class GameWebSocketService {
         }, waitMs);
     }
 
-    /** After a 1008 close: log out only if the session itself is gone; otherwise reconnect. */
+    /** A socket is open or on its way (a ticket is being fetched, or the socket is connecting). */
+    private isOpenOrOpening(): boolean {
+        if (this.connecting) return true;
+        return Boolean(this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING));
+    }
+
+    /**
+     * After a 1008 close: log out only if the session itself is gone; otherwise reconnect - unless a move sent or the
+     * network coming back opened a new socket while the refresh was answering (audit 39.255: the state said
+     * "reconnecting" over an open socket, and the scheduled reconnect did nothing).
+     */
     private async recheckSession() {
         const user = this.currentUser;
         const outcome = await refreshOutcome();
@@ -657,6 +664,7 @@ class GameWebSocketService {
             this.handleAuthExpired();
             return;
         }
+        if (this.isOpenOrOpening()) return;
         this.setState(this.lostState());
         this.scheduleReconnect(RECONNECT_DELAY_MS);
     }
