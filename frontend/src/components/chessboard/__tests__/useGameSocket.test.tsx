@@ -728,6 +728,14 @@ describe('useGameSocket: game events', () => {
         expect(opts.setGame).not.toHaveBeenCalled();
         expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
         expect(opts.stateVersionRef.current).toBe(4);
+        // A blip with no move meanwhile (the usual case): the clocks follow, the position and the move in view stay.
+        await emit('connected', {});
+        opts.setViewIndex.mockClear();
+        await emit('spectate_started', {game_id: 12, state_version: 4, white_username: 'W', black_username: 'B',
+            pgn: '1. e4 e5', white_time_ms: 30000});
+        expect(opts.setWhiteTimeMs).toHaveBeenLastCalledWith(30000);
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.setViewIndex).not.toHaveBeenCalled();
         await emit('connected', {});
         await emit('spectate_started', {game_id: 12, state_version: 5, white_username: 'W', black_username: 'B',
             pgn: '1. e4 e5 2. Nf3'});
