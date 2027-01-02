@@ -676,6 +676,10 @@ def override_redis(monkeypatch):
     # with the per-test mock Redis.
     from src.services import tablebase
     tablebase._CACHE.clear()
+    # The WebSocket message limits count in the process (rate_limit.consume_in_process, task 40.7): each test starts with
+    # empty counters, as it did when they lived in the per-test mock Redis.
+    from src.api import rate_limit
+    rate_limit._process.clear()
 
 
 @pytest.fixture(autouse=True)

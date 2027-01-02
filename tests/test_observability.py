@@ -94,7 +94,7 @@ async def test_ws_action_outcome_and_duration_are_recorded(silent_send, raised, 
 
 
 async def test_rate_limited_ws_action_is_counted(silent_send, monkeypatch):
-    async def over_limit(user_id, action_name):
+    def over_limit(user_id, action_name):
         return False
 
     monkeypatch.setattr(ws_module, "_within_rate_limit", over_limit)
