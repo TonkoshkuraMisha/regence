@@ -276,6 +276,9 @@ class GameWebSocketService {
     private silentReplacements = 0;
     private watchdog: ReturnType<typeof setInterval> | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    // The reconnect waits out a 429 of the ticket (RATE_LIMITED_RECONNECT_DELAY_MS): a message sent meanwhile only joins
+    // the queue, as a new ticket request would extend the block (audit 39.256). The scheduled reconnect ends the pause.
+    private rateLimitPause = false;
     // A ticket request is in flight; the attempt number discards stale ones (after disconnect or a token change).
     private connecting = false;
     private attempt = 0;
@@ -347,6 +350,7 @@ class GameWebSocketService {
         const user = tokenSubject(token) ?? token;
 
         if (this.currentUser && this.currentUser !== user) {
+            this.rateLimitPause = false;      // another player's block is not this one's
             this.closeSocket();
             // Another player's moves and queued actions are not theirs to send (review of #911).
             this.unanswered = [];
@@ -405,8 +409,12 @@ class GameWebSocketService {
                 console.warn('Failed to get a WebSocket ticket:', err);
                 this.setState(this.lostState());
                 // A 429 is never hurried, inside a quick window or not: frequent attempts only extend the block.
-                if (err instanceof RateLimitedError) this.scheduleReconnect(RATE_LIMITED_RECONNECT_DELAY_MS);
-                else this.reconnectSoon(null);
+                if (err instanceof RateLimitedError) {
+                    this.rateLimitPause = true;
+                    this.scheduleReconnect(RATE_LIMITED_RECONNECT_DELAY_MS);
+                } else {
+                    this.reconnectSoon(null);
+                }
             }
             return;
         }
@@ -641,6 +649,7 @@ class GameWebSocketService {
         if (counted) this.failures += 1;
         this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = null;
+            this.rateLimitPause = false;
             const token = getToken() ?? this.currentToken;
             if (token && this.currentToken) {
                 this.connect(token);
@@ -930,7 +939,7 @@ class GameWebSocketService {
                 this.pendingMessages.splice(this.pendingMessages.findIndex((m) => m.droppable), 1);
                 console.warn('Dropped the oldest chat line waiting for the connection: too many are waiting');
             }
-            this.connect(fallbackToken);
+            if (!this.rateLimitPause) this.connect(fallbackToken);
         } else {
             console.error('Cannot send a message: the user is not logged in');
         }
@@ -942,6 +951,7 @@ class GameWebSocketService {
         this.currentToken = null;
         this.currentUser = null;
         this.failures = 0;
+        this.rateLimitPause = false;
         this.acks = true;
         this.resetQuickWindows();
         this.pendingMessages = [];
