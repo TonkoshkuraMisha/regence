@@ -748,6 +748,7 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_db_pool_get_seconds`              | time to get a DB connection from the pool: the wait for a free one, opening a new one, the pre-ping (task 40.7) |
 | `regence_db_connections_opened_total`      | DB connections the pool opened; growth under load means overflow connections opened and closed again (a reconnect after a failed pre-ping counts too) |
 | `regence_game_finish_phase_seconds{phase}` | each step of recording a result (task 40.7): `redis_read`, `game_lock`, `player_locks`, `writes`, `replay` (the PGN in a worker thread, the wait for a thread included), `events`, `commit`, `cleanup` |
+| `regence_game_start_phase_seconds{phase}` | each step of starting a game (task 40.7, load run 11): `invite` (taking a private invitation and its contact checks, Redis and PostgreSQL), `challenge` (accepting a lobby challenge up to its take, Redis and PostgreSQL), `reserve` (the reservations and not-in-game checks of a direct start, Redis only), `accounts`, `queues` (off the queues and other games' spectator lists), `create` (the game row and its commit), `redis_state`, `notify` (match_found and the lag-probe pings to both); an arena round's game reports `queues`, `redis_state` and `notify` only (its rows are committed with the round) |
 | `regence_http_requests_total`, `regence_http_request_seconds` | HTTP by route template and status    |
 | `regence_games_finished_total{termination}`| finished games                                              |
 | `regence_timeout_check_failures_total`     | failures of the flag and no-show checks (should be about zero) |
@@ -1060,6 +1061,13 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
   writes took 22 % (PostgreSQL about 9, Redis about 6, WebSocket about 2) and Sentry 6-10 %. Sentry's Redis and SQL
   integrations cost about 65 us of CPU per command whatever the sample rate. Hence, with a zero rate, no tracing and no
   such integrations, and the move copies written in one statement for every game each 100 ms.
+- Run 11, after 0.20.10: moves within 50 ms 92.0 % (was 79.2), event-loop wake-ups within 20 ms 96.6 % (was 85.8), a
+  move 16.9 ms on average (was 51.7), `resign` 0.33 s (was 0.73), `accept_invite` 0.38 s (was 0.64), no errors. In the
+  steady seconds the API took 1-1.2 cores (was 1.5-1.75) and PostgreSQL 6-12 % (was 20-30 %). The slow moves are left in
+  the start window (p95 137 ms) and the finish window (p95 291 ms), where the analysis worker's full core met the API's
+  burst. Hence the engine workers' lower CPU weight (`ENGINE_CPU_SHARES`) - a hypothesis until run 12 measures it: a
+  weight changes nothing unless the host is actually short, and the demand measured was close to the 4 cores, not
+  clearly over.
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.
