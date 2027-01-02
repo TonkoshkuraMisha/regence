@@ -700,9 +700,10 @@ describe('useGameSocket: game events', () => {
         expect(socket.send).toHaveBeenCalledWith('spectate_game', {game_id: 12});
         await emit('spectate_started', {game_id: 12, state_version: 30, white_username: 'W', black_username: 'B',
             pgn: '1. e4 e5 2. Nf3', white_time_ms: 41000, black_time_ms: 52000});
-        expect(opts.setSpectatingGameId).toHaveBeenCalledWith(12);
+        expect(opts.setSpectatingGameId).not.toHaveBeenCalled();   // the same watch renewed, not a new one
         expect(opts.stateVersionRef.current).toBe(30);
         expect(opts.setWhiteTimeMs).toHaveBeenLastCalledWith(41000);
+        expect(opts.setGame.mock.calls.at(-1)?.[0].history()).toEqual(['e4', 'e5', 'Nf3']);
         // The game ended while the socket was away: the refusal takes it off the board instead of freezing it.
         await emit('connected', {});
         opts.setSpectatingGameId.mockClear();
@@ -710,12 +711,37 @@ describe('useGameSocket: game events', () => {
         expect(opts.setSpectatingGameId).toHaveBeenCalledWith(null);
     });
 
+    it('a renewed watch keeps the spectator\'s chat and ignores a snapshot older than the shown move (audit 39.253)', async () => {
+        // Review of the fix: the same game's spectate_started used to reset the board as for a new game - the chat, which
+        // a spectator cannot ask for again (chat_history is the players'), was wiped on every blip.
+        const {opts, result} = mount();
+        await flush();
+        act(() => result.current.handleSpectateGame(12));
+        await emit('spectate_started', {game_id: 12, state_version: 4, white_username: 'W', black_username: 'B',
+            pgn: '1. e4 e5'});
+        await emit('chat_message', {game_id: 12, sender: 'W', text: 'gl'});
+        await emit('connected', {});
+        opts.setGame.mockClear();
+        opts.setWhiteTimeMs.mockClear();
+        await emit('spectate_started', {game_id: 12, state_version: 3, white_username: 'W', black_username: 'B',
+            pgn: '1. e4', white_time_ms: 1000});                  // older than the shown move: nothing changes
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
+        expect(opts.stateVersionRef.current).toBe(4);
+        await emit('connected', {});
+        await emit('spectate_started', {game_id: 12, state_version: 5, white_username: 'W', black_username: 'B',
+            pgn: '1. e4 e5 2. Nf3'});
+        expect(opts.stateVersionRef.current).toBe(5);
+        expect(opts.setGame).toHaveBeenCalledTimes(1);
+        expect(result.current.chatMessages.map((m) => m.text)).toEqual(['gl']);
+    });
+
     it('a reconnect asks for no watch over a finished watched game or during one\'s own live game (audit 39.253)', async () => {
         const {opts, result} = mount();
         await flush();
         act(() => result.current.handleSpectateGame(12));
         await emit('spectate_started', {game_id: 12, white_username: 'W', black_username: 'B', fen: START_FEN});
-        opts.gameOverResultRef.current = {result: '1-0', reason: 'checkmate'} as any;   // the spectator saw the result
+        opts.gameOverResultRef.current = '1-0';                  // the spectator saw the result
         socket.send.mockClear();
         await emit('connected', {});
         expect(socket.send).not.toHaveBeenCalledWith('spectate_game', expect.anything());

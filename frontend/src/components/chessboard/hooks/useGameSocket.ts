@@ -744,6 +744,22 @@ export function useGameSocket({
             // What the watched game sets on the board is watchStart's (watchStart.ts, task 48.13, step 101); what a
             // spectator never inherits is the hook's own, in the order it always had.
             const start = watchStart(data);
+            if (start.gameId === spectatingRef.current) {
+                // The same game again: the watch renewed after a reconnect (audit 39.253). The board follows the server
+                // - players, clocks and a newer position - but keeps what the spectator had: the chat (a spectator
+                // cannot ask for its history), the flip, the move in view. A snapshot older than a move already shown
+                // (a move_made sent after the server's join overtook it) changes nothing.
+                if (start.stateVersion < stateVersionRef.current) return;
+                setWhitePlayer(start.white);
+                setBlackPlayer(start.black);
+                setWhiteTimeMs(start.whiteTimeMs);
+                setBlackTimeMs(start.blackTimeMs);
+                if (start.stateVersion === stateVersionRef.current) return;
+                stateVersionRef.current = start.stateVersion;
+                const renewed = loadSnapshot(data);
+                if (renewed) showLivePosition(renewed);
+                return;
+            }
             exitBotGame();
             gameIdRef.current = null;
             setGameId(null);
