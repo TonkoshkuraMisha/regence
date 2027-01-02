@@ -18,7 +18,8 @@
 // cancel, task 39.189; isWithdrawnSearch). An error or
 // move_ack reaches every tab of the player: one naming a game touches only the tab with that game, and a position goes
 // only onto that tab's own live game, never older than it shows (task 51.3, isOwnGamePosition); spectate_started is
-// applied only by the tab that asked for that game (task 39.99). A snapshot of the version shown does not take back
+// applied only by the tab that asked for that game (task 39.99); on connected a spectator asks for its game again
+// (audit 39.253, watchToRenew), as the server forgets a spectator whose socket was gone. A snapshot of the version shown does not take back
 // one's own move that gameSocket still waits an answer for and sends again on the new socket (task 39.67,
 // gameSocket.hasUnansweredMove). Actions the hook sends:
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
@@ -52,7 +53,7 @@ import {t} from '../../../i18n';
 import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {cloneChessInstance, otherColor, turnColor} from '../boardUtils';
-import {isOwnGamePosition, isResentOfferRefusal, refusalPlan, spectateAnswerStep} from '../serverRefusal';
+import {isOwnGamePosition, isResentOfferRefusal, refusalPlan, spectateAnswerStep, watchToRenew} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
     clockSyncClocks, drawStatusAfterMove, drawStatusAfterSnapshot, eventClocks, matchSnapshotStep,
@@ -688,8 +689,17 @@ export function useGameSocket({
         };
 
         // The server sends connected on every (re)connection. On a drop it removes the player's challenge
-        // from the lobby, while the screen would keep showing "searching": we put the challenge back.
-        const handleConnected = () => rejoinSearch();
+        // from the lobby, while the screen would keep showing "searching": we put the challenge back. A spectator asks
+        // for its game again (watchToRenew, audit 39.253): spectate_started brings the fresh state, spectate_unavailable
+        // takes a game that ended meanwhile off the board.
+        const handleConnected = () => {
+            rejoinSearch();
+            const renew = watchToRenew(spectatingRef.current, spectateAskedRef.current, gameIdRef.current,
+                Boolean(gameOverResultRef.current));
+            if (renew === null) return;
+            spectateAskedRef.current = renew;
+            gameSocket.send('spectate_game', {game_id: renew});
+        };
 
         // The server created an invitation: the link is copied to the clipboard at once (if the browser allows).
         const handleInviteCreated = (data: GameEvent) => {
@@ -734,6 +744,22 @@ export function useGameSocket({
             // What the watched game sets on the board is watchStart's (watchStart.ts, task 48.13, step 101); what a
             // spectator never inherits is the hook's own, in the order it always had.
             const start = watchStart(data);
+            if (start.gameId === spectatingRef.current) {
+                // The same game again: the watch renewed after a reconnect (audit 39.253). The board follows the server
+                // - players, clocks and a newer position - but keeps what the spectator had: the chat (a spectator
+                // cannot ask for its history), the flip, the move in view. A snapshot older than a move already shown
+                // (a move_made sent after the server's join overtook it) changes nothing.
+                if (start.stateVersion < stateVersionRef.current) return;
+                setWhitePlayer(start.white);
+                setBlackPlayer(start.black);
+                setWhiteTimeMs(start.whiteTimeMs);
+                setBlackTimeMs(start.blackTimeMs);
+                if (start.stateVersion === stateVersionRef.current) return;
+                stateVersionRef.current = start.stateVersion;
+                const renewed = loadSnapshot(data);
+                if (renewed) showLivePosition(renewed);
+                return;
+            }
             exitBotGame();
             gameIdRef.current = null;
             setGameId(null);

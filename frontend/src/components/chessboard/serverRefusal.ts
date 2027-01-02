@@ -59,6 +59,19 @@ export function spectateAnswerStep(answeredGame: number, askedToWatch: number | 
     return ownGame && !ownFinished ? 'leave' : 'watch';
 }
 
+/**
+ * The game a (re)connected tab asks to watch again, or null (audit 39.253). The server drops a spectator whose last board
+ * was gone longer than its grace (connection_manager.BOARD_GRACE_S) and sends no snapshot of a watched game on connect,
+ * so a spectator's board froze after a drop while its clock ran to zero. A request still unanswered is sent again; the
+ * watched game only while it is not over (a finished board stays as it is); never during the tab's own live game.
+ */
+export function watchToRenew(watching: number | null, askedToWatch: number | null, ownGame: number | null,
+                             finished: boolean): number | null {
+    if (ownGame && !finished) return null;
+    if (askedToWatch) return askedToWatch;
+    return watching && !finished ? watching : null;
+}
+
 /** Refusals of a request to watch a game (spectate_game): they name the game asked for. */
 const SPECTATE_REFUSALS: ReadonlySet<string> = new Set(['spectate_unavailable', 'spectators_full']);
 

@@ -5,7 +5,7 @@
 // a draw offer the socket sent again after a reconnect is no error (task 39.188).
 
 import {describe, expect, it} from 'vitest';
-import {isOwnGamePosition, isResentOfferRefusal, refusalPlan, spectateAnswerStep} from '../serverRefusal';
+import {isOwnGamePosition, isResentOfferRefusal, refusalPlan, spectateAnswerStep, watchToRenew} from '../serverRefusal';
 import type {TabGames} from '../serverRefusal';
 
 const tab = (over: Partial<TabGames> = {}): TabGames => ({
@@ -113,6 +113,22 @@ describe('isOwnGamePosition', () => {
         expect(isOwnGamePosition({game_id: 5}, 5, null, 9)).toBe(true);
         expect(isOwnGamePosition({game_id: 6}, 5, null, 0)).toBe(false);
         expect(isOwnGamePosition(null, 5, null, 0)).toBe(false);
+    });
+});
+
+describe('watchToRenew (audit 39.253)', () => {
+    it('asks again for the watched game while it is not over', () => {
+        expect(watchToRenew(12, null, null, false)).toBe(12);
+        expect(watchToRenew(12, null, null, true)).toBeNull();      // a finished board stays as it is
+        expect(watchToRenew(null, null, null, false)).toBeNull();   // not a spectator
+    });
+    it('sends a request still unanswered again, even over a finished watched game', () => {
+        expect(watchToRenew(12, 14, null, true)).toBe(14);
+        expect(watchToRenew(null, 14, null, false)).toBe(14);
+    });
+    it('never during the tab\'s own live game; after it ended, a request still counts', () => {
+        expect(watchToRenew(null, 14, 5, false)).toBeNull();
+        expect(watchToRenew(null, 14, 5, true)).toBe(14);
     });
 });
 
