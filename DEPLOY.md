@@ -1081,6 +1081,13 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
   (game start 12 %, moves 6 %, socket connect 5 %, logging about 8 %, JWT key preparation 2.5 %); the `create` step's
   90 ms is mostly a wait, as writing the game row is 4.6 % of the samples. An accurate profile needs py-spy's default,
   blocking mode (it pauses the process for each sample).
+- Run 14, after 0.20.12, py-spy in its default blocking mode (same windows): the profile is complete - 932 of about 1050
+  expected event-loop samples in the start window, 62 % busy, matching `docker stats`. By the library of the deepest frame,
+  the Redis client with its socket work takes about 40 % of the loop's busy time in both windows; the database client 20 %
+  at the start and 13 % in the moves; `python-chess` 8 % in the moves. The largest single Redis caller at the start is the
+  WebSocket action rate limit (`rate_limit._step_in_window`, a MULTI of INCRBY and EXPIRE per action, 7.7 %); in the
+  moves it is the move itself (`_apply_move`, 13 %). The game start code is 17 % of the busy time; the rest of a start's
+  90-140 ms is waiting. py-spy slowed the API, so the run's latencies do not compare with run 12.
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.

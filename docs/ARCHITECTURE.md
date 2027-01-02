@@ -68,7 +68,8 @@ The list of all routes is assembled by `src/main.py` (`create_app`); in developm
 no unknown fields, strict types, limits; an unknown action gets `unknown_action`, a malformed one `invalid_message`). The
 protocol has a version (`v` in every message, `protocol_version` in `connected`; version 2 requires the half-move number
 `ply` of a move; a message without `v` is an old tab, still served). Each action has its own handler function in `ACTION_HANDLERS`,
-a rate limit by group (`WS_RATE_LIMITS`) and a short database session per action — the database connection is released
+a rate limit by group (`WS_RATE_LIMITS`, counted in each API process's memory, so a player's tabs in different processes
+each have the limit - task 40.7) and a short database session per action — the database connection is released
 before the response is sent to the network (`ActionContext.release_db`). Every signed-in tab holds a socket (task 44.1);
 a page where a game is played says so with the `board` action (`gameSocket.setBoard`), and leaving the player's last board
 on any worker - not closing the last tab - is the disconnect the opponent and the lobby hear (task 45.13,
