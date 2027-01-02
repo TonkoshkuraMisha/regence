@@ -132,6 +132,13 @@ GAME_FINISH_PHASE_SECONDS = Histogram(
     "regence_game_finish_phase_seconds", "Time of each step of recording a game's result", ["phase"],
     buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
 )
+# The same for a game's start (matchmaker.start_pvp_game, accept_challenge, start_game_from_invite): load run 11 of
+# 01.01.2027 left the slow moves in the seconds 200 games start at once, with accept_invite at 0.38 s and no split of it.
+# Phases from the finite set matchmaker.START_PHASES, described there.
+GAME_START_PHASE_SECONDS = Histogram(
+    "regence_game_start_phase_seconds", "Time of each step of starting a game", ["phase"],
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
 # The engine budget (task 23.3): "CPU per active player per day" =
 #   increase(regence_engine_seconds_total[1d]) / regence_active_players_today (at the end of a UTC day).
 # Engine time is counted by the pool itself (src/services/engine_pool.py), players per day - by a HyperLogLog in Redis.
@@ -471,9 +478,17 @@ class PhaseTimer:
         self._histogram = histogram
         self._last = time.perf_counter()
         self._laps: list[tuple[str, float]] = []
+        self.closed = False
+
+    def close(self) -> None:
+        """Ends the timer: later laps are ignored (a task that outlived the timed work holds it through its context)."""
+        self.closed = True
+        self._laps.clear()
 
     def lap(self, phase: str) -> None:
-        """Notes the time since the last lap under this phase and starts the next one."""
+        """Notes the time since the last lap under this phase and starts the next one; nothing once closed."""
+        if self.closed:
+            return
         now = time.perf_counter()
         self._laps.append((phase, now - self._last))
         self._last = now

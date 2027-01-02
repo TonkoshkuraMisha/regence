@@ -883,3 +883,58 @@ async def test_a_challenge_republished_between_the_read_and_the_take_is_not_take
     assert (await matchmaker.redis.hgetall(key))["published_at"] == "later"
     assert await state_manager.get_active_game_id(acceptor.id) is None
 
+
+
+def _start_phase_counts() -> dict[str, float]:
+    from prometheus_client import REGISTRY
+
+    from src.services.matchmaker import START_PHASES
+    return {phase: REGISTRY.get_sample_value("regence_game_start_phase_seconds_count", {"phase": phase}) or 0.0
+            for phase in START_PHASES}
+
+
+async def test_an_invitation_start_times_each_of_its_phases_once(db_session):
+    # Task 40.7 (load run 11): the slow moves were left in the seconds 200 games start at once, with no split of the
+    # start; each step is timed once per start - the invitation's start_pvp_game laps into the same timer.
+    a, b = await _users(db_session, 1500, 1500)
+    before = _start_phase_counts()
+    inv = await matchmaker.create_private_invite(a.id, "a", 1500, 180000, 0, color_pref="white")
+    started = await matchmaker.start_game_from_invite(inv["code"], b.id, db=db_session)
+    assert started["white_id"] == a.id
+    assert _start_phase_counts() == {phase: count + (phase != "challenge") for phase, count in before.items()}
+
+
+async def test_a_start_refused_after_a_lap_times_nothing_and_leaves_no_timer(db_session):
+    # The invitation is taken (the invite lap is noted), then its author turns out to be in another game: the start is
+    # refused and the noted lap is dropped with the timer.
+    a, b, c = await _users(db_session, 1500, 1500, 1500)
+    inv = await matchmaker.create_private_invite(a.id, "a", 1500, 180000, 0, color_pref="white")
+    await state_manager.initialize_game(5002, a.id, c.id, 180000, 0)
+    before = _start_phase_counts()
+    with pytest.raises(MatchmakingError) as refused:
+        await matchmaker.start_game_from_invite(inv["code"], b.id, db=db_session)
+    assert refused.value.code == "opponent_in_game"
+    assert _start_phase_counts() == before
+    assert mm_module._start_phases.get() is None
+
+
+async def test_a_challenge_start_times_its_own_phases_once(db_session):
+    a, b = await _users(db_session, 1500, 1500)
+    await matchmaker.join_queue(a.id, "a", 1500, 180000, 0, db=db_session)
+    before = _start_phase_counts()
+    await matchmaker.accept_challenge(a.id, b.id, None, db=db_session)
+    skipped = {"invite", "reserve"}
+    assert _start_phase_counts() == {phase: count + (phase not in skipped) for phase, count in before.items()}
+
+
+async def test_a_task_begun_inside_a_start_never_laps_into_it_later():
+    from src.core.observability import GAME_START_PHASE_SECONDS, PhaseTimer
+
+    timer = PhaseTimer(GAME_START_PHASE_SECONDS)
+    token = mm_module._start_phases.set(timer)
+    try:
+        timer.close()                    # the start ended; a task it began still holds the timer through its context
+        mm_module._start_lap("queues")
+        assert timer.closed and timer._laps == []
+    finally:
+        mm_module._start_phases.reset(token)
