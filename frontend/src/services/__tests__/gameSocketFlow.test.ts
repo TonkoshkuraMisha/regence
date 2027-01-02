@@ -652,6 +652,45 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(FakeWebSocket.instances).toHaveLength(1);
     });
 
+    it('a message sent during the 429 pause waits in the queue and asks for no ticket (audit 39.256)', async () => {
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({ok: false, status: 429})
+            .mockResolvedValue(ticketOk());
+        vi.stubGlobal('fetch', fetchMock);
+        gameSocket.connect('jwt');
+        await flush();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        gameSocket.send('chat_message', {game_id: 5, text: 'one'});     // clicks during the pause
+        await vi.advanceTimersByTimeAsync(5000);
+        gameSocket.send('chat_message', {game_id: 5, text: 'two'});
+        await flush();
+        expect(fetchMock).toHaveBeenCalledTimes(1);                     // no new ticket request extends the block
+        await vi.advanceTimersByTimeAsync(10000);                       // the pause ends: one request, the socket opens
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        // After the pause a send connects again as usual (another 429 aside): the pause is over.
+        FakeWebSocket.instances[0].onclose?.({code: 1006});
+        gameSocket.send('chat_message', {game_id: 5, text: 'three'});
+        await flush();
+        expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
+    it('a connect that cuts the 429 pause short ends it: a later send connects (audit 39.256, review)', async () => {
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({ok: false, status: 429})
+            .mockResolvedValue(ticketOk());
+        vi.stubGlobal('fetch', fetchMock);
+        gameSocket.connect('jwt');
+        await flush();
+        gameSocket.connect('jwt');                                      // the app connects again within the pause
+        await flush();
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        FakeWebSocket.instances[0].onclose?.({code: 1000});             // a close that schedules no reconnect
+        gameSocket.send('chat_message', {game_id: 5, text: 'hi'});
+        await flush();
+        expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
     it('a new connect cancels the scheduled reconnect', async () => {
         const fetchMock = vi.fn().mockResolvedValue(ticketOk());
         vi.stubGlobal('fetch', fetchMock);

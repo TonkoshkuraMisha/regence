@@ -324,5 +324,39 @@ describe('gameSocket: connecting by a one-time ticket', () => {
             gameSocket.off(CONNECTION_STATE_EVENT, onState);
         }
     });
+
+    it('a socket opened while the 1008 session check was answering stays online (audit 39.255)', async () => {
+        let answerRefresh: (value: unknown) => void = () => undefined;
+        vi.stubGlobal('fetch', vi.fn((url: string) => (String(url).endsWith('/auth/refresh')
+            ? new Promise((resolve) => {
+                answerRefresh = resolve;
+            })
+            : Promise.resolve(ticketFor()))));
+        const states: string[] = [];
+        const onState = (data: unknown) => states.push(String((data as {state: string}).state));
+        gameSocket.on(CONNECTION_STATE_EVENT, onState);
+        try {
+            const token = jwtOf(7, 1);
+            setToken(token);
+            gameSocket.connect(token);
+            await flush();
+            FakeWebSocket.instances[0].onopen?.();
+            FakeWebSocket.instances[0].onclose?.({code: 1008});
+            await flush();
+            // The refresh is slow; a chat line sent meanwhile opens a new socket, and it connects.
+            gameSocket.send('chat_message', {game_id: 5, text: 'hi'});
+            await flush();
+            expect(FakeWebSocket.instances).toHaveLength(2);
+            FakeWebSocket.instances[1].readyState = FakeWebSocket.OPEN;
+            FakeWebSocket.instances[1].onopen?.();
+            expect(states.at(-1)).toBe('online');
+
+            answerRefresh({ok: true, status: 200, json: async () => ({access_token: jwtOf(7, 2)})});
+            await flush();
+            expect(states.at(-1)).toBe('online');       // not "reconnecting" over the open socket
+        } finally {
+            gameSocket.off(CONNECTION_STATE_EVENT, onState);
+        }
+    });
 });
 
