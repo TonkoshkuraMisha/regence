@@ -1450,6 +1450,14 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 02.01.2027 - The number of tasks in `ToDo.md` grows only with the owner's personal consent, until the key tasks are
+  done and the official release is out (cosmetic work comes after it). On 02.01 the count went from 798 to 804: four
+  tasks came from the daily cold audit, and an agent opened two on its own - a review finding (39.257) and a CI false
+  failure (39.258) - reading an earlier "no new minor tasks" as allowing a "real defect". A finding goes into the text
+  of an existing task or the pull request; a new number needs the owner's yes in chat first. Guard: none in the
+  repository - an agent rule cannot be a test here; the guard is the agent's Bash hook
+  (`~/.claude/skills/forge/hooks/guard-bash.py`), which blocks a commit that adds a task header until the owner agrees.
+
 - 01.01.2027 - The "Now" block of `ToDo.md` is a handoff, and a handoff is judged by what the next session can resume
   from, not by its length. A session set out to trim the block from 18 lines to the 15 that `CLAUDE.md` then allowed,
   which would have dropped live facts (the running work, what waits for the owner, the traps); the owner stopped it:
