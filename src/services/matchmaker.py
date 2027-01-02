@@ -329,7 +329,7 @@ def _timed_start[**P, R](start: Callable[P, Awaitable[R]]) -> Callable[P, Awaita
             try:
                 timer.report()
             except Exception:
-                logger.exception("A game started, but its start-phase metrics failed")
+                logger.exception("A game started through %s, but its start-phase metrics failed", start.__qualname__)
             return result
         finally:
             timer.close()
