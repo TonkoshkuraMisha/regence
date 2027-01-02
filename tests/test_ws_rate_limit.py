@@ -95,12 +95,26 @@ async def test_chat_flood_is_cut_off(game):
 
 
 async def test_limit_is_shared_between_tabs_of_one_user(game):
+    # Tabs whose sockets are in the same API process share the count (rate_limit.consume_in_process, task 40.7); tabs in
+    # different processes each have the limit (owner decision of 02.01.2027).
     chat = {"action": "chat_message", "game_id": game, "text": "hello"}
     first_tab = await _run(_user(901), [chat] * 5)
     second_tab = await _run(_user(901), [chat])
 
     assert len(first_tab.events("chat_message")) == 5
     assert second_tab.events("error")[0]["code"] == "rate_limited"
+
+
+async def test_message_limits_leave_no_counter_in_redis(game):
+    # Task 40.7: the limit is counted in the process; the moves and chat of a socket write no ratelimit key to Redis.
+    from src.db import redis as redis_module
+
+    chat = {"action": "chat_message", "game_id": game, "text": "hi"}
+    socket = await _run(_user(901), [chat] * 7 + [{"action": "make_move", "game_id": game, "move": "e2e4",
+                                                    "state_version": 0}])
+    assert [e["code"] for e in socket.events("error")].count("rate_limited") == 2
+    client = redis_module.redis_client
+    assert not [key for key in (*client.kv, *client.store) if str(key).startswith("ratelimit:ws")]
 
 
 async def test_rate_limited_move_returns_current_position(game, monkeypatch):

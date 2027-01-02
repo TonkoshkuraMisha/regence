@@ -24,8 +24,9 @@ a refusal with an explanation goes as an error code
 every tab of the player, and a tab with another game, a bot or someone else's game on its board tells "mine" by the id.
 The database session is opened for one action and released before sending to the network (ActionContext.release_db) - otherwise
 a slow client would hold a pool connection. Message frequency is limited by group (WS_RATE_LIMITS: moves, chat,
-offers, lobby, probe, other), size - WS_MAX_MESSAGE_CHARS; for a stream of rejected messages (WS_MAX_STRIKES per
-WS_STRIKE_WINDOW_S seconds) the connection is closed with code 1013.
+offers, lobby, probe, other; counted in this process's memory, rate_limit.consume_in_process), size -
+WS_MAX_MESSAGE_CHARS; for a stream of rejected messages (WS_MAX_STRIKES per WS_STRIKE_WINDOW_S seconds) the connection
+is closed with code 1013.
 
 Game state and clocks - src/services/game_state.py, game start - src/services/matchmaker.py, broadcast across
 several processes and tabs - src/services/connection_manager.py.
@@ -48,7 +49,7 @@ from starlette.websockets import WebSocketState
 
 from src.api.deps import check_ws_origin, get_current_user_ws
 from src.api.fair_play import remember_player_ip
-from src.api.rate_limit import try_consume
+from src.api.rate_limit import consume_in_process
 from src.api.ws_protocol import KEPT_ACTIONS, MAX_CODE_CHARS, PROTOCOL_VERSION, ProtocolError, parse_action
 from src.api.ws_protocol import MAX_FIELD_NAME_CHARS as MAX_ECHOED_ACTION_CHARS
 from src.core import feature_flags
@@ -1229,11 +1230,15 @@ class _StrikeCounter:
         return len(self._times)
 
 
-async def _within_rate_limit(user_id: int, action_name: str) -> bool:
-    """Whether the action fits the limit of its group (the counter in Redis: ratelimit:ws:<group>:user:<id>:<window>)."""
+def _within_rate_limit(user_id: int, action_name: str) -> bool:
+    """
+    Whether the action fits the limit of its group: a counter in this process's memory (rate_limit.consume_in_process,
+    owner decision of 02.01.2027, task 40.7 - a Redis transaction per message was the event loop's largest single Redis
+    caller at a game start), so a player's tabs in different API processes each have the group's limit.
+    """
     group = _ACTION_GROUPS.get(action_name, "other")
     limit, window_s = WS_RATE_LIMITS[group]
-    return await try_consume(f"ws:{group}", f"user:{user_id}", limit, window_s)
+    return consume_in_process(f"ws:{group}", f"user:{user_id}", limit, window_s)
 
 
 def _echoed_command_id(action_name: str, data: JsonObject) -> str | None:
@@ -1308,7 +1313,7 @@ async def _handle_message(
     action_name = parsed.name
     handler = ACTION_HANDLERS[action_name]
 
-    if not await _within_rate_limit(user.id, action_name):
+    if not _within_rate_limit(user.id, action_name):
         obs.WS_ACTIONS.labels(action_name, obs.OUTCOME_RATE_LIMITED).inc()
         await _reject(user, action_name, data, "rate_limited")
         return False

@@ -2,7 +2,7 @@
 """
 Request rate limiting: endpoints that load Stockfish, login and registration, e-mails, game import,
 the open API and engine-free sections (each section has its own counter), as well as WebSocket messages
-(src/api/websockets.py calls try_consume). Every route has a limit (task 43.12): a section without one of its own gets
+(src/api/websockets.py calls consume_in_process). Every route has a limit (task 43.12): a section without one of its own gets
 section_limit on its router - one counter per section (scope) per player, shared by all its routes and the player's tabs,
 or per address without sign-in; tests/test_route_limits.py fails on a route without a limit or a named reason.
 
@@ -16,6 +16,11 @@ except the scopes that guard accounts (ACCOUNT_GUARD_SCOPES: login, failed login
 and invite codes; task 35.13, task 39.225, standard section 10 "login protection must not disappear"). They fall back
 to counters in the memory of the process (_LocalCounters); nginx limit_req on /api/v1/auth/ (frontend/nginx.conf) caps
 the address in front of all processes.
+
+WebSocket messages are counted in the memory of the process that holds the socket (consume_in_process, owner decision
+of 02.01.2027, task 40.7): a Redis transaction on every move, pong and chat line was the largest single Redis caller of
+the event loop in load run 14. Each API process counts on its own, so a player whose tabs sit in different processes gets
+up to (processes x limit) messages per window; a flood from one socket is still cut at the limit.
 
 Failed attempts (wrong passwords and codes, scope login_failures) - FailedAttemptGuard: the attempt is counted before the
 slow check and given back unless it fails, so parallel guesses cannot outrun the limit (task 39.6). Every check of an
@@ -52,26 +57,41 @@ LOCAL_COUNTERS_PURGE_AT = 10_000
 LOCAL_COUNTERS_REFUSED = 1 << 30
 
 
+# How many keys the WebSocket counters of one process keep before they drop the expired ones: a key is one player's group
+# in one window (a few per connected player), so this bounds the memory (tens of MB) far above one process's players.
+PROCESS_COUNTERS_PURGE_AT = 100_000
+
+
 class _LocalCounters:
     """
-    Fixed-window counters in the memory of one process: the fallback of ACCOUNT_GUARD_SCOPES while Redis is unavailable.
-    Every uvicorn process counts on its own, so an attacker gets at most (processes x limit) attempts per window - still
-    a limit, where the old behaviour had none.
+    Fixed-window counters in the memory of one process: the fallback of ACCOUNT_GUARD_SCOPES while Redis is unavailable,
+    and the WebSocket message limits (consume_in_process). Every uvicorn process counts on its own, so a player gets at
+    most (processes x limit) per window - still a limit. purge_at bounds the keys; when_full is the count a new key gets
+    while every kept counter is still live.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, purge_at: int | None = None, when_full: int = LOCAL_COUNTERS_REFUSED) -> None:
         self._counts: dict[str, tuple[int, float]] = {}
+        self._purge_at = LOCAL_COUNTERS_PURGE_AT if purge_at is None else purge_at
+        self._when_full = when_full
+        # While full of live counters, no purge before the earliest of them expires: a purge then would free nothing,
+        # and it walks every key - on every new key's message it would hold the event loop (review of task 40.7).
+        self._next_purge = 0.0
 
     def incr(self, key: str, window_s: int) -> int:
         """Counts one more attempt under key (a key already carries its window number) and returns the total."""
         now = time.time()
-        if key not in self._counts and len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
-            self._counts = {k: v for k, v in self._counts.items() if v[1] > now}
-            if len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
+        if key not in self._counts and len(self._counts) >= self._purge_at:
+            if now >= self._next_purge:
+                self._counts = {k: v for k, v in self._counts.items() if v[1] > now}
+                if len(self._counts) >= self._purge_at:
+                    self._next_purge = min(expires for _, expires in self._counts.values())
+            if len(self._counts) >= self._purge_at:
                 # Still full of live counters (an attack from many identities while Redis is down): no counter is ever
-                # evicted - that would hand a guessed account a fresh allowance - and a new identity is refused until
-                # windows end. These scopes guard accounts, so refusing is the safe side (independent review, C-12).
-                return LOCAL_COUNTERS_REFUSED
+                # evicted - that would hand a guessed account a fresh allowance - and a new identity gets when_full until
+                # windows end: refused for the account guards, the safe side (independent review, C-12); let through
+                # for the WebSocket limits, which only pace honest players.
+                return self._when_full
         count, expires = self._counts.get(key, (0, now + window_s + 1))
         if expires <= now:
             count, expires = 0, now + window_s + 1
@@ -95,6 +115,8 @@ class _LocalCounters:
 
 
 _local = _LocalCounters()
+# The WebSocket message counters of this process: a new player is let through (count 1) if the process were ever full.
+_process = _LocalCounters(PROCESS_COUNTERS_PURGE_AT, when_full=1)
 
 
 def _client_identity(request: Request) -> str:
@@ -203,6 +225,17 @@ async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> b
             return True
         count = _local.incr(key, window_s)
     return count <= limit
+
+
+def consume_in_process(scope: str, identity: str, limit: int, window_s: int) -> bool:
+    """
+    Counts an attempt in the memory of this process (no Redis round trip); False over limit in the current window.
+    For the WebSocket message limits only (the module docstring): the count is per process. limit <= 0 - no limit.
+    """
+    if limit <= 0:
+        return True
+    window_id, _ = _window(window_s)
+    return _process.incr(limit_key(scope, identity, window_id), window_s) <= limit
 
 
 async def _count_in_window(redis_client: Any, key: str, window_s: int) -> int:

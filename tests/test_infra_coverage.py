@@ -501,3 +501,48 @@ def test_the_local_fallback_keeps_its_memory_bounded_and_never_evicts_a_live_cou
     assert len(counters._counts) <= 100
     assert counters.get("login_failures:victim") == 3  # still counted
     assert counters.incr("new-identity", 600) > 10**6  # refused while full
+
+
+def test_the_websocket_limits_count_in_the_process_per_scope_and_player_and_window(monkeypatch):
+    """Task 40.7 (owner decision 02.01.2027): the WebSocket message limits never make a Redis round trip."""
+    clock = [1_700_000_000.0]
+    monkeypatch.setattr(rate_limit, "window_clock", lambda: clock[0])
+
+    class NoRedis:
+        def __getattr__(self, name):
+            raise AssertionError(f"the WebSocket limit touched Redis: {name}")
+
+    monkeypatch.setattr(rate_limit.redis_module, "redis_client", NoRedis())
+    rate_limit._process.clear()
+    assert [rate_limit.consume_in_process("ws:chat", "user:1", 2, 10) for _ in range(3)] == [True, True, False]
+    assert rate_limit.consume_in_process("ws:chat", "user:2", 2, 10)        # another player has their own count
+    assert rate_limit.consume_in_process("ws:moves", "user:1", 2, 10)       # another group too
+    assert rate_limit.consume_in_process("ws:chat", "user:1", 0, 10)        # no limit
+    clock[0] += 10                                                           # the next window
+    assert rate_limit.consume_in_process("ws:chat", "user:1", 2, 10)
+
+
+def test_the_websocket_counters_let_a_new_player_through_when_full_while_the_account_guard_refuses(monkeypatch):
+    """The in-process WebSocket counters stay bounded, and a full process paces nobody new (the limit only paces honest
+    players); the account-guard fallback keeps refusing (the test above)."""
+    counters = rate_limit._LocalCounters(purge_at=50, when_full=1)
+    for n in range(500):
+        counters.incr(f"ratelimit:ws:moves:user:{n}:1", 600)
+    assert len(counters._counts) <= 50
+    assert counters.incr("ratelimit:ws:moves:user:new:1", 600) == 1
+
+
+def test_a_full_counter_store_does_not_walk_every_key_again_before_one_expires(monkeypatch):
+    """Review of task 40.7: while full of live counters, each new key's message re-ran the purge over every key."""
+    now = [1_000.0]
+    monkeypatch.setattr(rate_limit.time, "time", lambda: now[0])
+    counters = rate_limit._LocalCounters(purge_at=50, when_full=1)
+    for n in range(50):
+        counters.incr(f"k{n}", 600)
+    assert counters.incr("new-1", 600) == 1          # full of live counters: purged once, nothing freed
+    kept = counters._counts
+    assert counters.incr("new-2", 600) == 1
+    assert counters._counts is kept                  # no second walk before the earliest counter expires
+    now[0] += 602                                    # every counter has expired
+    assert counters.incr("new-3", 600) == 1
+    assert list(counters._counts) == ["new-3"]       # the purge ran and the new key is counted
