@@ -1088,6 +1088,11 @@ G-8 is missed. Between the spikes a move takes 8 ms (p50) and 21-28 ms (p95). Wh
   WebSocket action rate limit (`rate_limit._step_in_window`, a MULTI of INCRBY and EXPIRE per action, 7.7 %); in the
   moves it is the move itself (`_apply_move`, 13 %). The game start code is 17 % of the busy time; the rest of a start's
   90-140 ms is waiting. py-spy slowed the API, so the run's latencies do not compare with run 12.
+- Run 15, after 0.20.13 (the WebSocket message limits counted in the process), no profiler, with 11 arenas running on
+  the site: moves within 50 ms 89.6 % and loop lag within 20 ms 96.2 % - worse than run 12 (94.2 %, 98.5 %), no errors.
+  The moves window stayed flat; the start and finish windows got slower, with the database behind them (pool wait 16 ms
+  on average, the background move copy 93 ms, the finish `events` phase 88 ms against 36). The change adds no database
+  work, so the next step is a repeat run on the same version to tell one run's noise from a regression.
 - The WebSocket 403s are the flood cap `WS_MAX_SOCKETS_PER_IP` (200 sockets from one address per API process): all 400
   sockets of the client come from one container, and two processes split them unevenly. Not a defect; a load test from
   one host loses a few sockets to it.
