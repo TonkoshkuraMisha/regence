@@ -1421,7 +1421,7 @@ opus: м'який ліміт Celery у цьому чеканні більше н
 помилку. Фініш (`game_state.py:2363-2369`) саме від цього захищено («Metrics after the commit must never fail a recorded
 finish»). Зробити: `report()` у `try/except` з `logger.exception`, як у фініші; тест з метрикою, що кидає.
 
-### - [ ] Таск 39.255. P2: перевірка сесії після закриття 1008 ставить «перепідключення» відкритому сокету
+### - [x] Таск 39.255. P2: перевірка сесії після закриття 1008 ставить «перепідключення» відкритому сокету
 Холодний аудит 02.01.2027 (слайс «клієнт живої гри», клас 5). `recheckSession` (`frontend/src/services/gameSocket.ts:652-661`)
 після `await refreshOutcome()` перевіряє лише користувача й робить `this.setState(this.lostState());
 this.scheduleReconnect(RECONNECT_DELAY_MS);`, не дивлячись на `this.ws`. Поки відповідь оновлення йде, хід гравця через
