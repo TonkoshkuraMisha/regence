@@ -685,6 +685,10 @@ class GameWebSocketService {
         this.currentToken = null;
         this.currentUser = null;
         this.pendingMessages = [];
+        // A ticket request still in flight is dropped, and it no longer counts as connecting: it would return on the
+        // changed player without clearing the flag, and connect() after the next sign-in would open nothing (39.257).
+        this.attempt += 1;
+        this.connecting = false;
         this.resetQuickWindows();             // whoever signs in next starts with both causes free
         clearToken();
         window.dispatchEvent(new Event('regence-auth-expired'));

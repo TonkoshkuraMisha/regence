@@ -325,6 +325,36 @@ describe('gameSocket: connecting by a one-time ticket', () => {
         }
     });
 
+    it('a session that expires during a ticket request lets the next sign-in connect (39.257)', async () => {
+        let answerRefresh: (value: unknown) => void = () => undefined;
+        let answerTicket: (value: unknown) => void = () => undefined;
+        let tickets = 0;
+        vi.stubGlobal('fetch', vi.fn((url: string) => {
+            if (String(url).endsWith('/auth/refresh')) return new Promise((resolve) => { answerRefresh = resolve; });
+            tickets += 1;
+            return tickets === 2 ? new Promise((resolve) => { answerTicket = resolve; }) : Promise.resolve(ticketFor());
+        }));
+        const token = jwtOf(7, 1);
+        setToken(token);
+        gameSocket.connect(token);
+        await flush();
+        FakeWebSocket.instances[0].onopen?.();
+        FakeWebSocket.instances[0].onclose?.({code: 1008});       // the session check starts and hangs
+        await flush();
+        gameSocket.send('chat_message', {game_id: 5, text: 'hi'}); // a ticket request starts and hangs too
+        await flush();
+        answerRefresh({ok: false, status: 401, json: async () => ({})});   // the session is gone: logged out
+        await flush();
+        expect(events).toContain('regence-auth-expired');
+        answerTicket(ticketFor());                                 // the stale ticket answers after the logout
+        await flush();
+        const next = jwtOf(8, 1);                                  // the next sign-in
+        setToken(next);
+        gameSocket.connect(next);
+        await flush();
+        expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
     it('a socket opened while the 1008 session check was answering stays online (audit 39.255)', async () => {
         let answerRefresh: (value: unknown) => void = () => undefined;
         vi.stubGlobal('fetch', vi.fn((url: string) => (String(url).endsWith('/auth/refresh')
