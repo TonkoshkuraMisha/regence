@@ -23,7 +23,7 @@
     "@fontsource-variable/playfair-display": "^5.3.1",
     "@sentry/react": "11.29.0",
     "chess.js": "^1.0.0-beta.6",
-    "lucide-react": "^1.16.0",
+    "lucide-react": "^1.97.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
