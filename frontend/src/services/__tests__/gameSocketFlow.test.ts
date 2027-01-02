@@ -675,6 +675,22 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(FakeWebSocket.instances).toHaveLength(2);
     });
 
+    it('a connect that cuts the 429 pause short ends it: a later send connects (audit 39.256, review)', async () => {
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({ok: false, status: 429})
+            .mockResolvedValue(ticketOk());
+        vi.stubGlobal('fetch', fetchMock);
+        gameSocket.connect('jwt');
+        await flush();
+        gameSocket.connect('jwt');                                      // the app connects again within the pause
+        await flush();
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        FakeWebSocket.instances[0].onclose?.({code: 1000});             // a close that schedules no reconnect
+        gameSocket.send('chat_message', {game_id: 5, text: 'hi'});
+        await flush();
+        expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
     it('a new connect cancels the scheduled reconnect', async () => {
         const fetchMock = vi.fn().mockResolvedValue(ticketOk());
         vi.stubGlobal('fetch', fetchMock);

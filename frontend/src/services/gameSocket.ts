@@ -386,6 +386,7 @@ class GameWebSocketService {
      */
     private async openSocket(token: string) {
         this.connecting = true;
+        this.rateLimitPause = false;          // an attempt has started (the timer's, or a connect() that cut it short)
         const attempt = ++this.attempt;
         const user = this.currentUser;
 
